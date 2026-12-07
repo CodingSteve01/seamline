@@ -1,0 +1,12 @@
+packs = ["android"]
+detectors = ["rules", "forbidden-dependency"]
+
+[[forbid]]
+from = "*/shop/ui/*Fragment.kt"
+to = "*/shop/data/DbHelper.kt"
+reason = "A screen talks to the database directly."
+
+[[forbid]]
+from = "*/shop/ui/*Dialog.kt"
+to = "*/shop/data/DbHelper.kt"
+reason = "A screen talks to the database directly."

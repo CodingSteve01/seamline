@@ -1,0 +1,7 @@
+detectors = ["cycle", "forbidden-dependency"]
+modules = ["src/features/*", "src/*"]
+
+[[forbid]]
+from = "src/shared/*"
+to = "src/features/*"
+reason = "Shared code must not know a feature."
