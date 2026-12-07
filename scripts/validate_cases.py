@@ -3,7 +3,8 @@
 Every group under docs/validation/cases/ is copied into a temporary git repository, analysed with its own
 seamline.toml, and each labelled case is compared with the findings: a real case that is reported is a true
 positive, a false case that is reported a false positive, and so on. Prints a table per detector and the
-findings no case covers, so noise outside the labels stays visible.
+findings no case covers, so noise outside the labels stays visible. A cycle case may name the cut it expects; a
+wrong cut ends the run with exit 1.
 
     uv run python scripts/validate_cases.py            # table
     uv run python scripts/validate_cases.py --json     # one JSON object
@@ -59,6 +60,11 @@ def names(finding: dict[str, Any], case: dict[str, Any]) -> bool:  # Any: JSON o
     return any(path == case["file"] or path.startswith(case["file"].rstrip("/") + "/") for path in finding["files"])
 
 
+def cut_of(finding: dict[str, Any]) -> list[str]:  # Any: JSON
+    """The module dependencies a cycle's cut names: `a -> b (3 imports, e.g. …); c -> d (…)`."""
+    return sorted(part.split(" (")[0] for part in str(finding["evidence"].get("cut", "")).split("; ") if part)
+
+
 def score_group(group: dict[str, Any], workdir: Path) -> tuple[list[dict[str, Any]], list[str]]:  # Any: JSON
     repo = workdir / group["dir"]
     build_repo(CASES / "cases" / group["dir"], repo, group.get("filler", 0))
@@ -66,7 +72,10 @@ def score_group(group: dict[str, Any], workdir: Path) -> tuple[list[dict[str, An
     results = []
     for case in group["cases"]:
         hits = [f for f in findings if names(f, case)]
-        results.append({**case, "hits": len(hits)})
+        result = {**case, "hits": len(hits)}
+        if "cut" in case:
+            result["cut_ok"] = any(cut_of(f) == sorted(case["cut"]) for f in hits)
+        results.append(result)
     covered = {id(f) for case in group["cases"] for f in findings if names(f, case)}
     unlabelled = [
         f"{group['dir']}: {f['detector']} {', '.join(f['files'][:2])}" for f in findings if id(f) not in covered
@@ -105,22 +114,25 @@ def main() -> int:
             results += group_results
             unlabelled += group_unlabelled
     rows = table(results)
+    wrong_cut = any(case.get("cut_ok") is False for case in results)  # a cut is a claim: wrong fails the run
     if args.json:
         print(json.dumps({"detectors": rows, "cases": results, "unlabelled": unlabelled}, indent=1))
-        return 0
+        return 1 if wrong_cut else 0
     print(f"{'detector':38} {'tp':>3} {'fp':>3} {'fn':>3} {'tn':>3} {'dup':>4} {'precision':>9} {'recall':>6}")
     for detector, r in rows.items():
         counts = " ".join(f"{int(r[k]):>3}" for k in ("tp", "fp", "fn", "tn"))
         print(f"{detector:38} {counts} {int(r['duplicates']):>4} {r['precision']:>9} {r['recall']:>6}")
     for case in results:
         mark = {(True, True): "ok  ", (True, False): "MISS", (False, True): "NOIS", (False, False): "ok  "}
+        cut = "" if "cut_ok" not in case else "  cut ok" if case["cut_ok"] else "  CUT WRONG"
         print(
-            f"  {mark[case['truth'] == 'real', case['hits'] > 0]} {case['id']:22} hits={case['hits']}  {case['note']}"
+            f"  {mark[case['truth'] == 'real', case['hits'] > 0]} {case['id']:22} hits={case['hits']}{cut}"
+            f"  {case['note']}"
         )
     if unlabelled:
         print("findings no case covers:")
         print("\n".join(f"  {line}" for line in unlabelled))
-    return 0
+    return 1 if wrong_cut else 0
 
 
 if __name__ == "__main__":

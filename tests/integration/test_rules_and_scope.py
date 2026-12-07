@@ -191,6 +191,25 @@ def test_the_hook_names_the_import_that_closed_the_cycle(
     )
 
 
+def test_the_hook_names_a_cut_that_breaks_the_cycle_and_takes_the_forbidden_import(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rule = '[[forbid]]\nfrom = "shared/*"\nto = "orders/*"\nreason = "Shared code must not know a feature."\n'
+    repo.write("seamline.toml", f'module_depth = 1\ndetectors = ["cycle"]\n{rule}')
+    repo.write("shared/format.ts", "import { a } from '../orders/a'\nexport const f = a\n")
+    repo.write("shared/types.ts", "import { b } from '../orders/b'\nexport const t = b\n")
+    repo.write("shared/date.ts", "export const d = 1\n")
+    repo.write("orders/b.ts", "export const b = 1\n")
+    repo.write("orders/a.ts", "export const a = 1\n")
+    repo.commit("init")
+    repo.write("orders/a.ts", "import { d } from '../shared/date'\nexport const a = d\n")
+    hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(repo.root / "orders/a.ts")}}))
+    assert main(["--repo", repo.path, "--claude-hook"]) == 2
+    message = capsys.readouterr().err
+    assert "cut that removes every cycle (2 imports):" in message
+    assert "shared -> orders (2 imports, forbidden, e.g. shared/format.ts -> orders/a.ts)" in message
+
+
 ACTIVE_RECORD_DIALOG = """package app.times
 
 class BreakDialog {
