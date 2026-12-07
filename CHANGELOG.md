@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.2.0 (2026-12-07)
+
+First release meant for daily use in a gate and a Claude Code hook. A fact claims only what the code shows; signals
+inform. Validated on an annotated case collection
+([docs/validation.md](docs/validation.md)).
+
+- **Facts stand on unambiguous edges.** A C# name that two visible namespaces declare is inferred, not verified
+  (#14). Nested C# types no longer link files that only share the nested name (#10).
+- **Baseline catches escalation.** A finding accepted as a signal that is now a fact counts as worse. Baseline files
+  are version 3 and record the kind; version 2 files are still read and never escalate (#15).
+- **Cycle cut that cuts.** The evidence names a set of module dependencies whose removal provably leaves no cycle,
+  taking imports a `[[forbid]]` rule names first (#16).
+- **Rules.** One finding per call instead of one per overlapping pattern; the blocking hook message lists the facts
+  first and the signals under their own heading (#12). `status-compared-in-component` leaves out comparisons that
+  only sort or display (#11).
+
+Update a pinned hook by changing the commit and writing the baseline again with the same detectors.
+
+## 0.1.0
+
+Detectors for god files, co-change, clones, cycles, forbidden dependencies, hubs, misplaced files and ast-grep rule
+packs; baseline ratchet; text, JSON and SARIF output; Claude Code hook.
