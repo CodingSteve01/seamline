@@ -129,7 +129,7 @@ seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook af
 The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
 touch the given files. A finding's identity is its detector, files and, for rules, the matched code; never line
 numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse, and
-so does a cycle with an import the baseline does not know.
+so does a cycle with an import the baseline does not know, and a signal that became a fact.
 `--fail-on rule`, the default with a baseline, fails only on facts: rules of severity error, and cycles and forbidden
 dependencies on verified edges (a C# name seen only as `Name.Member` could be a property, so an edge resting on it
 makes a signal). Statistics and rules of
