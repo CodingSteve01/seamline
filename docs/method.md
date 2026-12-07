@@ -128,6 +128,11 @@ Rules that rest on a name or a convention are warnings: `.save()` in a screen ma
 else, `repository.insert()` is judged by the receiver's name, a component may own its data. A project can override
 any rule with its own `rules_dir`.
 
+`status-compared-in-component` leaves out comparisons that only order or display: inside the arguments of a
+`.sort(...)` call, and as the condition of a ternary that yields a literal (`x.status === 'pending' ? 0.5 : 1`).
+It cannot tell a status of the domain from the result type of a dialog (`outcome.status === 'cancelled'`); that
+needs the types.
+
 A second identical match in the same file is a finding of its own (its identity carries the count), so adding one
 is new against a baseline.
 
