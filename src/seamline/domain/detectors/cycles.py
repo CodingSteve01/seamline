@@ -16,24 +16,30 @@ PRINCIPLE = "Dependencies point one way: a cycle between modules makes them one 
 Pairs = dict[tuple[str, str], list[tuple[str, str]]]  # (module A, module B) -> file edges behind it
 
 
-def detect(graph: Graph, module: Mapping[str, str], focus: Set[str] = frozenset()) -> list[Finding]:
-    """One finding per strongly connected component of the module graph, with the cheapest edge to cut.
+def detect(
+    graph: Graph,
+    module: Mapping[str, str],
+    focus: Set[str] = frozenset(),
+    forbidden: Set[tuple[str, str]] = frozenset(),
+) -> list[Finding]:
+    """One finding per strongly connected component of the module graph, with a cut that breaks it.
 
     A cycle that holds on verified edges alone is a fact. One that needs an inferred edge (a C# name seen only as
     `Name.Member`) is a signal and names those edges: the compiler may disagree.
 
-    The cheapest cut is the module dependency inside the cycle backed by the fewest file imports: usually the one
-    that was added by accident. For files in `focus` (the files a hook was called for) the finding also names their
-    own imports inside the cycle: those are the ones the edit can take back.
+    The cut is a small set of module dependencies whose removal leaves the component without any cycle (see `cut`);
+    `forbidden` holds the file edges a `[[forbid]]` rule names, which the cut takes first. For files in `focus` (the
+    files a hook was called for) the finding also names their own imports inside the cycle: those are the ones the
+    edit can take back.
     """
     between = module_edges(graph, module)
     verified = {pair: kept for pair, edges in between.items() if (kept := [e for e in edges if graph.verified(*e)])}
     facts = _components(verified)
-    findings = [_finding(component, verified, focus, Kind.RULE) for component in facts]
+    findings = [_finding(component, verified, focus, forbidden, Kind.RULE) for component in facts]
     for component in _components(between):
         if component in facts:
             continue
-        finding = _finding(component, between, focus, Kind.SMELL)
+        finding = _finding(component, between, focus, forbidden, Kind.SMELL)
         unverified = [
             f"{a} -> {b} ({edges[0][0]} -> {edges[0][1]})"
             for (a, b), edges in sorted(between.items())
@@ -50,16 +56,44 @@ def _components(pairs: Pairs) -> list[list[str]]:
     return strongly_connected(successors.keys(), successors)
 
 
-def _finding(component: list[str], pairs: Pairs, focus: Set[str], kind: Kind) -> Finding:
+def cut(inside: Pairs, forbidden: Set[tuple[str, str]] = frozenset()) -> list[tuple[str, str]]:
+    """A greedy feedback arc set: module dependencies whose removal leaves no cycle among `inside`.
+
+    While Tarjan still finds a component, remove the cheapest dependency inside one: forbidden ones first, then the
+    fewest imports. Then put back every removed dependency, heaviest first, whose return closes no cycle again. The
+    loop ends only when Tarjan finds no component, and a dependency comes back only when it still finds none, so the
+    result provably cuts every cycle; it is small, not always the smallest.
+    """
+
+    def cost(pair: tuple[str, str]) -> tuple[bool, int, tuple[str, str]]:
+        return (not any(e in forbidden for e in inside[pair]), len(inside[pair]), pair)
+
+    remaining = dict(inside)
+    removed: list[tuple[str, str]] = []
+    while components := _components(remaining):
+        member = {node: index for index, c in enumerate(components) for node in c}
+        cyclic = [(a, b) for a, b in remaining if a in member and member[a] == member.get(b)]
+        removed.append(min(cyclic, key=cost))
+        del remaining[removed[-1]]
+    for pair in sorted(removed, key=cost, reverse=True):
+        if not _components({**remaining, pair: inside[pair]}):
+            remaining[pair] = inside[pair]
+            removed.remove(pair)
+    return sorted(removed)
+
+
+def _finding(
+    component: list[str], pairs: Pairs, focus: Set[str], forbidden: Set[tuple[str, str]], kind: Kind
+) -> Finding:
     members = set(component)
     inside = {pair: sorted(edges) for pair, edges in pairs.items() if pair[0] in members and pair[1] in members}
-    (a, b), weakest = min(inside.items(), key=lambda item: (len(item[1]), item[0]))
-    source, target = weakest[0]
+    chosen = cut(inside, forbidden)
     evidence: dict[str, EvidenceValue] = {
         "modules": len(component),
         "dependencies": len(inside),
         "imports": sum(len(e) for e in inside.values()),
-        "cut": f"{a} -> {b} ({len(weakest)} imports, e.g. {source} -> {target})",
+        "cut": "; ".join(_describe(pair, inside[pair], forbidden) for pair in chosen),
+        "cut_imports": sum(len(inside[pair]) for pair in chosen),
     }
     edited = [
         f"{a} -> {b} ({source} -> {target})"
@@ -71,3 +105,10 @@ def _finding(component: list[str], pairs: Pairs, focus: Set[str], kind: Kind) ->
         evidence["edited"] = "; ".join(edited[:5])
     parts = tuple(f"{s} -> {t}" for edges in inside.values() for s, t in edges)
     return Finding(NAME, tuple(component), 1.0, PRINCIPLE, evidence, kind, weight=len(parts), parts=parts)
+
+
+def _describe(pair: tuple[str, str], edges: list[tuple[str, str]], forbidden: Set[tuple[str, str]]) -> str:
+    banned = [e for e in edges if e in forbidden]
+    source, target = (banned or edges)[0]
+    flag = ", forbidden" if banned else ""
+    return f"{pair[0]} -> {pair[1]} ({len(edges)} imports{flag}, e.g. {source} -> {target})"

@@ -59,7 +59,7 @@ Three pillars, independent of each other. Where two agree, the finding says so; 
 
 | Smell | Signal | Statistic |
 |---|---|---|
-| **Cycle**: modules that depend on each other | strongly connected modules | Tarjan; reports the cheapest cut (fewest imports) |
+| **Cycle**: modules that depend on each other | strongly connected modules | Tarjan; reports a cut that breaks every cycle (forbidden imports first, then fewest) |
 | **Forbidden dependency**: your own layer rules | an edge matching a `[[forbid]]` rule | exact |
 | **Hub**: a file everything depends on and that depends on everything | fan-in and fan-out | geometric mean of percentile ranks; from 0.95, at least 8 links; ordered by changes |
 | **Misplaced**: a file that lives in one module but works for another | links in both directions with another module | Wilson lower bound of the share; from 0.5, own module at most 20 % |

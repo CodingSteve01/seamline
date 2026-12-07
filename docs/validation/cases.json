@@ -1,5 +1,5 @@
 {
-  "about": "Synthetic cases modelled on findings judged by hand in three real repositories (docs/validation.md). truth: real = an architecture problem a reviewer would want reported, false = it should not be reported. A case is hit when a finding of its detector names the file (and the line, when one is given).",
+  "about": "Synthetic cases modelled on findings judged by hand in three real repositories (docs/validation.md). truth: real = an architecture problem a reviewer would want reported, false = it should not be reported. A case is hit when a finding of its detector names the file (and the line, when one is given). cut: the module dependencies a cycle's cut must name; the cut is right when it names exactly these.",
   "groups": [
     {
       "dir": "vue-nuxt",
@@ -53,12 +53,12 @@
     {
       "dir": "structure",
       "cases": [
-        {"id": "cycle-small", "detector": "cycle", "file": "src/billing", "truth": "real", "note": "two modules, two imports: actionable"},
-        {"id": "cycle-large", "detector": "cycle", "file": "src/gamma", "truth": "real", "note": "four modules; the cheapest cut alone does not break the component"},
+        {"id": "cycle-small", "detector": "cycle", "file": "src/billing", "truth": "real", "cut": ["src/billing -> src/orders"], "note": "two modules, two imports: actionable"},
+        {"id": "cycle-large", "detector": "cycle", "file": "src/gamma", "truth": "real", "cut": ["src/alpha -> src/beta", "src/delta -> src/gamma"], "note": "four modules; the lightest edge alone does not break the component, the cut is a set"},
         {"id": "cycle-none", "detector": "cycle", "file": "src/ui", "truth": "false", "note": "layered, no way back"},
         {"id": "forbid-value", "detector": "forbidden-dependency", "file": "src/shared/format.ts", "truth": "real", "note": "shared imports a feature"},
         {"id": "forbid-type-only", "detector": "forbidden-dependency", "file": "src/shared/types.ts", "truth": "real", "note": "type-only import is still knowledge of the feature"},
-        {"id": "cycle-via-forbidden", "detector": "cycle", "file": "src/shared", "truth": "real", "note": "the forbidden import also closes a cycle with the feature"},
+        {"id": "cycle-via-forbidden", "detector": "cycle", "file": "src/shared", "truth": "real", "cut": ["src/shared -> src/features/orders"], "note": "the forbidden import also closes a cycle with the feature; the cut takes it"},
         {"id": "forbid-reverse", "detector": "forbidden-dependency", "file": "src/features/orders/label.ts", "truth": "false", "note": "feature uses shared: allowed direction"}
       ]
     },

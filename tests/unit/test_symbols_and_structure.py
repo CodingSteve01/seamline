@@ -1,7 +1,9 @@
 from seamline.domain.detectors import cycles, forbidden, hubs, misplaced
 from seamline.domain.detectors.forbidden import Forbid
+from seamline.domain.model import Finding, HistorySummary, Kind, Report, StructureSummary
 from seamline.domain.structure import CsProject, Graph, ProjectMaps, build, module_of, strongly_connected
 from seamline.domain.symbols import extract, pascal
+from seamline.render import text
 
 VUE = """<template>
   <ActiveFilterCard :x="1" /><order-row v-for="o in orders" />
@@ -230,6 +232,34 @@ def test_cycle_names_the_cheapest_cut() -> None:
     assert str(finding.evidence["cut"]).startswith("billing -> orders (1 imports")
 
 
+LARGE = [
+    ("alpha/a.ts", "beta/b.ts"),
+    ("beta/b.ts", "gamma/g1.ts"),
+    *[(f"gamma/g{i}.ts", f"delta/d{i}.ts") for i in (1, 2, 3)],
+    *[(f"delta/d{i}.ts", f"gamma/g{i}.ts") for i in (1, 2, 3)],
+    *[(f"gamma/g{i}.ts", "alpha/a.ts") for i in (1, 2, 3)],
+]
+
+
+def test_the_cut_of_a_large_cycle_breaks_every_cycle_in_it() -> None:
+    """The lightest edge alone (alpha -> beta) leaves gamma <-> delta: the cut is a set, checked to leave no cycle."""
+    module = {f: f.split("/")[0] for pair in LARGE for f in pair}
+    [finding] = cycles.detect(graph(LARGE), module)
+    assert finding.evidence["cut"] == (
+        "alpha -> beta (1 imports, e.g. alpha/a.ts -> beta/b.ts); delta -> gamma (3 imports, e.g. delta/d1.ts -> gamma/g1.ts)"
+    )
+    assert finding.evidence["cut_imports"] == 4
+
+
+def test_the_cut_prefers_a_forbidden_edge() -> None:
+    """shared -> orders is forbidden and heavier; cutting the allowed orders -> shared would keep the violation."""
+    g = graph([("shared/f.ts", "orders/a.ts"), ("shared/t.ts", "orders/b.ts"), ("orders/a.ts", "shared/d.ts")])
+    module = {f: f.split("/")[0] for f in ("shared/f.ts", "shared/t.ts", "shared/d.ts", "orders/a.ts", "orders/b.ts")}
+    forbidden_edges = {("shared/f.ts", "orders/a.ts"), ("shared/t.ts", "orders/b.ts")}
+    [finding] = cycles.detect(g, module, forbidden=forbidden_edges)
+    assert str(finding.evidence["cut"]).startswith("shared -> orders (2 imports, forbidden")
+
+
 def test_cycle_names_the_edges_of_the_files_in_focus() -> None:
     """In a hook the edited file's own imports into the cycle matter, not the cheapest cut somewhere else."""
     g = graph([("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts"), ("billing/b.ts", "orders/a.ts")])
@@ -266,3 +296,14 @@ def test_a_layer_above_is_not_misplaced() -> None:
     pairs = [("app/Service.ts", f"domain/e{i}.ts") for i in range(12)]
     module = {f: f.split("/")[0] for p in pairs for f in p}
     assert misplaced.detect(graph(pairs), module) == []
+
+
+def test_the_text_report_shortens_a_long_cut() -> None:
+    """A hook message goes to the model: a cut of 19 dependencies would bury the line that matters."""
+    parts = "; ".join(f"m{i} -> m{i + 1} (1 imports, e.g. m{i}/a.ts -> m{i + 1}/b.ts)" for i in range(12))
+    finding = Finding("cycle", ("src/m0", "src/m1"), 1.0, "p", {"cut": parts, "cut_imports": 12}, Kind.RULE)
+    report = Report("r", HistorySummary(0, 0, 0, 0, False), StructureSummary(2, 2, 2), (finding,), ())
+    lines = text.render(report, [finding], 10, brief=True).splitlines()
+    assert "          m7 -> m8 (1 imports, e.g. m7/a.ts -> m8/b.ts)" in lines
+    assert "          m8 -> m9 (1 imports, e.g. m8/a.ts -> m9/b.ts)" not in lines
+    assert lines[-1] == "          … 4 more in --json"

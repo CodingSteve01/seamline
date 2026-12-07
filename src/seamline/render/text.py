@@ -28,6 +28,7 @@ def render(report: Report, findings: Iterable[Finding], top: int, *, brief: bool
     return "\n".join([*_header(report), *body, "", FACTOR_LEGEND])
 
 
+CUT_LINES = 8  # a hook message goes to the model; a long cut would bury the line that matters
 FACTOR_LEGEND = "Factor 0..1: how strongly a finding stands out within this repository (docs/method.md)."
 
 
@@ -106,7 +107,10 @@ def _finding(finding: Finding) -> list[str]:
         lines = [f"  {len(finding.files)} modules in {root or './'}: {names}"]
         if "edited" in e:
             lines.append(f"        closed by the edited file: {e['edited']}")
-        return [*lines, f"        cheapest cut: {e['cut']}"]
+        parts = str(e["cut"]).split("; ")
+        cut = [f"          {part}" for part in parts[:CUT_LINES]]
+        cut += [f"          … {len(parts) - CUT_LINES} more in --json"] if len(parts) > CUT_LINES else []
+        return [*lines, f"        cut that removes every cycle ({e['cut_imports']} imports):", *cut]
     if len(finding.files) == 1:
         return [f"  {finding.factor:.2f}  {finding.files[0]}", f"        {_describe(finding.detector, e)}"]
     prefix = posixpath.commonpath(finding.files)
