@@ -136,7 +136,9 @@ It cannot tell a status of the domain from the result type of a dialog (`outcome
 needs the types.
 
 A second identical match in the same file is a finding of its own (its identity carries the count), so adding one
-is new against a baseline.
+is new against a baseline. A match that lies inside another match of the same rule on the same lines
+(`h.writableDatabase` inside `h.writableDatabase.execSQL(...)`) is the same violation seen by a second pattern and
+is dropped: one call, one finding.
 
 ## Facts and signals
 

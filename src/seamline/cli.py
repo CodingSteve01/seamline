@@ -129,10 +129,14 @@ def _hook(report: Report, findings: list[Finding], top: int, failed: bool) -> in
     """Facts block: stderr and exit 2, which Claude Code shows to the model. Signals only inform: PostToolUse
     `additionalContext` reaches the model without stopping it, so a judgement call stays the model's."""
     if failed:
-        print(
-            "seamline: this edit adds an architecture violation.\n" + text.render(report, findings, top, brief=True),
-            file=sys.stderr,
-        )
+        facts = [f for f in findings if _is_fact(f)]
+        signals = [f for f in findings if f not in facts]
+        message = "seamline: this edit adds an architecture violation.\n" + text.render(report, facts, top, brief=True)
+        if signals:
+            message += "\n\nSignals, not blocking (judge whether they apply):\n" + text.render(
+                report, signals, top, brief=True
+            )
+        print(message, file=sys.stderr)
         return HOOK_BLOCKS
     if findings:
         context = "seamline signals (not blocking; judge whether they apply):\n" + text.render(
@@ -173,5 +177,10 @@ def _fails(fail_on: str, findings: list[Finding]) -> bool:
     if fail_on == "any":
         return bool(findings)
     if fail_on == "rule":
-        return any(f.kind is Kind.RULE and not f.legacy for f in findings)
+        return any(_is_fact(f) for f in findings)
     return False
+
+
+def _is_fact(finding: Finding) -> bool:
+    """What blocks: a fact outside legacy code."""
+    return finding.kind is Kind.RULE and not finding.legacy
