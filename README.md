@@ -150,7 +150,8 @@ GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`
 
 `--claude-hook` reads the PostToolUse input on stdin and judges the file Claude just wrote with the deterministic
 detectors (rules, cycles, forbidden dependencies). It finds the repository from the edited file and uses
-`.seamline/baseline.json` in it when present. A new fact goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. For a cycle
+`.seamline/baseline.json` in it when present. A new fact goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. Signals of the same file
+follow under their own heading, marked as not blocking. For a cycle
 it names the edited file's own imports that close it. A new signal (rule of severity warning) is passed on as
 `additionalContext`, without blocking: the model judges whether it applies. With a baseline only
 new findings count, so old debt does not nag on every edit. If seamline fails or the file is not code, the hook
