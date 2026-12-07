@@ -1,6 +1,6 @@
 from seamline.domain.detectors import cycles, forbidden, hubs, misplaced
 from seamline.domain.detectors.forbidden import Forbid
-from seamline.domain.structure import Graph, ProjectMaps, build, module_of, strongly_connected
+from seamline.domain.structure import CsProject, Graph, ProjectMaps, build, module_of, strongly_connected
 from seamline.domain.symbols import extract, pascal
 
 VUE = """<template>
@@ -100,6 +100,58 @@ def test_csharp_edges_by_visible_namespaces_only() -> None:
         "Billing/Invoice.cs": extract("c.cs", "namespace Billing;\npublic class Invoice {}"),
     }
     assert build(files, ProjectMaps()).edges["Api/OrdersController.cs"] == {"Domain/Order.cs"}
+
+
+def test_csharp_qualified_names_and_aliases_are_resolved() -> None:
+    files = {
+        "Api/A.cs": extract(
+            "a.cs",
+            "using Inv = Billing.Invoice;\nnamespace Api;\n"
+            'class A { Orders.Domain.Order o; Inv i; string Url = "http://Orders.Domain.Order"; }',
+        ),
+        "Domain/Order.cs": extract("b.cs", "namespace Orders.Domain;\npublic class Order {}"),
+        "Billing/Invoice.cs": extract("c.cs", "namespace Billing;\npublic class Invoice {}"),
+    }
+    assert files["Api/A.cs"].qualified == ("Billing.Invoice", "Orders.Domain.Order")
+    assert build(files, ProjectMaps()).edges["Api/A.cs"] == {"Domain/Order.cs", "Billing/Invoice.cs"}
+
+
+def test_csharp_global_usings_and_references_are_per_project() -> None:
+    """A global using in one project is invisible in another; an edge the project references forbid cannot compile."""
+    files = {
+        "Web/Startup.cs": extract("a.cs", "namespace Web;\nclass Startup { Clock c; Order o; }"),
+        "Web/Usings.cs": extract("u.cs", "global using Shared.Time;\nglobal using Domain;"),
+        "Domain/Order.cs": extract("b.cs", "namespace Domain;\nclass Order { Clock c; Startup s; }"),
+        "Shared/Clock.cs": extract("c.cs", "namespace Shared.Time;\npublic class Clock {}"),
+        "Domain/Usings.cs": extract("d.cs", "global using Domain;\nglobal using Web;"),
+    }
+    projects = {
+        "Web": CsProject(usings=(), references=("Domain", "Shared")),
+        "Domain": CsProject(usings=(), references=()),
+        "Shared": CsProject(usings=(), references=()),
+    }
+    edges = build(files, ProjectMaps(csharp_projects=projects)).edges
+    assert edges["Web/Startup.cs"] == {"Shared/Clock.cs", "Domain/Order.cs"}
+    assert edges["Domain/Order.cs"] == set()  # Clock: no using in Domain; Startup: Domain does not reference Web
+
+
+def test_a_csharp_attribute_is_used_without_its_suffix() -> None:
+    files = {
+        "Api/Query.cs": extract(
+            "a.cs", "using Security;\nnamespace Api;\n[ResourcePermission(1)]\npublic record Query;"
+        ),
+        "Security/Attr.cs": extract("b.cs", "namespace Security;\npublic class ResourcePermissionAttribute {}"),
+    }
+    assert build(files, ProjectMaps()).edges["Api/Query.cs"] == {"Security/Attr.cs"}
+
+
+def test_csproj_usings_count_as_global_usings() -> None:
+    files = {
+        "Web/Startup.cs": extract("a.cs", "namespace Web;\nclass Startup { Clock c; }"),
+        "Shared/Clock.cs": extract("c.cs", "namespace Shared.Time;\npublic class Clock {}"),
+    }
+    projects = {"Web": CsProject(usings=("Shared.Time",), references=("Shared",)), "Shared": CsProject((), ())}
+    assert build(files, ProjectMaps(csharp_projects=projects)).edges["Web/Startup.cs"] == {"Shared/Clock.cs"}
 
 
 def test_module_by_glob_or_depth() -> None:

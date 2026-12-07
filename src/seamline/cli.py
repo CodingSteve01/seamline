@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -59,7 +60,7 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
     facts = HistoryFacts()
     if on & HISTORY_DETECTORS or "clone" in on or "hub" in on:
         commits = follow_renames(history.load(repo), git.cutoff(repo, settings.since))
-        facts = aggregate(commits, policy, settings.area_depth, settings.max_changeset)
+        facts = aggregate(commits, policy, settings.area_depth, settings.max_changeset, settings.bulk_changeset)
     files = sources.load(repo, policy)
     matches = []
     if "rules" in on and (settings.packs or settings.rules_dir):
@@ -77,11 +78,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.files:
             return 0
         args.detectors = args.detectors or ",".join(HOOK_DETECTORS)
-        args.fail_on = args.fail_on or "any"
+        args.fail_on = args.fail_on or "rule"
     overrides = {
         "since": args.since, "top": args.top, "min_similarity": args.min_similarity,
         "detectors": args.detectors.split(",") if args.detectors else None,
     }  # fmt: skip
+    if args.update_baseline and (args.files or args.staged or args.changed_since):
+        print("seamline: --update-baseline needs the whole repository; drop the scope flag", file=sys.stderr)
+        return 2
     try:
         settings = config_file.load(args.repo, args.config, overrides)
         only = _scope(args)
@@ -98,11 +102,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         findings = new_or_worse(findings, baseline_file.read(args.baseline))
     failed = _fails(args.fail_on or ("any" if args.baseline and not args.update_baseline else "none"), findings)
     if args.claude_hook:
-        if failed:
-            print(_render("text", report, findings, settings.top), file=sys.stderr)
-        return HOOK_BLOCKS if failed else 0
+        return _hook(report, findings, settings.top, failed)
     print(_render(args.format, report, findings, settings.top))
     return 1 if failed else 0
+
+
+def _hook(report: Report, findings: list[Finding], top: int, failed: bool) -> int:
+    """Facts block: stderr and exit 2, which Claude Code shows to the model. Signals only inform: PostToolUse
+    `additionalContext` reaches the model without stopping it, so a judgement call stays the model's."""
+    if failed:
+        print(_render("text", report, findings, top), file=sys.stderr)
+        return HOOK_BLOCKS
+    if findings:
+        context = "seamline signals (not blocking; judge whether they apply):\n" + _render(
+            "text", report, findings, top
+        )
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}}))
+    return 0
 
 
 def _touches(finding: Finding, only: set[str], settings: Settings) -> bool:

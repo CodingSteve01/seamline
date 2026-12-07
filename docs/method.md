@@ -6,9 +6,19 @@ name in the detector's module, so it can be read, tested and argued about.
 ## Facts
 
 **History.** `git log --no-merges --numstat -M` over the whole history, renames followed to today's name (a rename
-today relabels commits from years ago), then limited to the `since` window. Commits that touch more than
-`max_changeset` code files are skipped: formatting runs, mass renames and dependency bumps say nothing about which
-files belong together. Below 300 usable commits the report says the history is thin.
+today relabels commits from years ago), then limited to the `since` window. Commits come in three sizes:
+
+- up to `max_changeset` (40) code files: counted fully, for changes and for pairs;
+- up to `bulk_changeset` (400): a large change set, typically a squash-merged pull request. Every file in it did
+  change, so it counts for revisions, churn, tickets and partner areas (weighted 1/(n-1) per partner, so a large
+  commit weighs as much as a small one). Its pairs are left out: in a hundred files every file is "together" with
+  every other, which says nothing about cohesion. Measured on a repository with squash merges: 5 % of the commits,
+  but 73 % of all file changes; skipping them, as earlier versions did, lost most of the history;
+- above that: mechanical (formatting, mass renames) and skipped.
+
+Squash merges make one commit per pull request. For co-change that is the right unit (one reason to change, without
+"fix typo" commits); it does mean fewer, larger change sets, which the sizes above account for. Below 300 usable
+commits the report says the history is thin.
 
 **Sources.** Every tracked production file in the working tree: its line count, its token fingerprints and its
 symbols (namespace or package, declared names, imports, identifiers used).
@@ -33,10 +43,15 @@ The factor is the geometric mean of the three percentile ranks. A file must be l
 ## Co-change
 
 For every pair of production files changed together at least 5 times: the Wilson lower bound (one-sided 95 %) of
-"A changed together with B, out of all changes of A", and the same for B. The factor is the smaller of the two:
+"A changed together with B, out of all changes of A", and the same for B, both counted over the commits small enough
+for pairs. The factor is the smaller of the two:
 coupling must hold in both directions, otherwise it is a dependency (a page using a helper), not a split. The
 Wilson bound makes 3 of 3 score far below 30 of 30. Reported from 0.5. Pairs that share a file form one finding
 (connected components).
+
+Co-change is a **signal**, not a verdict. Files of different layers (controller, handler, repository of one feature)
+legitimately change together; the finding asks whether the split carries its own reason to change, it does not say
+the files must be merged. The same holds for god files and misplaced files: candidates for a look, never a gate.
 
 Pairs with the same file name and the same line count are **mirrors** (generated or vendored); they are listed
 apart with the advice to add them to `ignore`.
@@ -97,7 +112,37 @@ ast-grep rule packs, run over the production files (or only the scoped ones). Vu
 temporary mirror with blank lines in front, so a match keeps the original line number. Every match is a finding with
 factor 1.0; its identity is the rule and the matched code with whitespace collapsed, so it survives moving lines.
 
+A rule's own `severity` decides what it is: `error` is a fact and may block (a screen running raw SQL), `warning` and
+`hint` are signals (a component fetching data is often wrong, but a feature component may own its data). The shipped
+packs follow that line; a project can override any rule with its own `rules_dir`.
+
+## Facts and signals
+
+| | What | Gate |
+|---|---|---|
+| **Fact** | rule of severity error, cycle, forbidden dependency | `--fail-on rule` blocks; the Claude hook exits 2 |
+| **Signal** | god file, co-change, clone, hub, misplaced, rule of severity warning | reported, never blocking; the Claude hook passes it on as context |
+
+Deterministic is not the same as correct. A cycle is exact on the graph, and the graph is only as good as name
+resolution (below). Factors of signals are ranks within one repository, not probabilities of a defect.
+
+## Limits
+
+- **Name resolution is not a compiler.** TypeScript and Vue imports, Kotlin imports and Nuxt's generated maps are
+  exact. C# is resolved by type names in visible namespaces (own and enclosing, usings, global usings per project,
+  `<Using>` items of .csproj and Directory.Build.props), fully qualified names, aliases and the `Attribute` suffix;
+  edges the `ProjectReference`s forbid are dropped. Measured on a solution with 14,000 C# files against its project
+  references: no impossible edge, about 96 % of the used references found. Not seen: extension methods, reflection,
+  assembly scanning. A property named like a type in a visible namespace can add an edge that is not there.
+- **Clones compare whole files.** Two equal methods in otherwise different large files stay below the threshold.
+- **`--staged`** judges the staged files as they are on disk, including unstaged edits to them.
+- **Cheapest cut** is the weakest module edge of a cycle, a hint where to start; removing it alone does not always
+  break the cycle when other paths remain.
+- Files above 1 MB are not read.
+
 ## Baseline
 
-A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The baseline maps fingerprints to
-factors. A finding is new when its fingerprint is missing and worse when its factor rose by at least 0.05.
+A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The
+baseline maps fingerprints to factor and weight. A finding is new when its fingerprint is missing, and worse when its
+factor rose by at least 0.05 or its weight grew: a cycle between the same modules that gains imports is worse,
+although its factor stays 1.0. A baseline is written only from a run over the whole repository.

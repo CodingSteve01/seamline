@@ -1,4 +1,5 @@
-"""Name resolution that build tools already computed: tsconfig path aliases and Nuxt's auto-import maps."""
+"""Name resolution that build tools already computed or declare: tsconfig path aliases, Nuxt's auto-import maps, and
+.csproj project references and usings."""
 
 from __future__ import annotations
 
@@ -8,10 +9,14 @@ import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from seamline.domain.structure import ProjectMaps
+from seamline.adapters import git
+from seamline.domain.structure import CsProject, ProjectMaps
 
 NUXT_COMPONENT = re.compile(r"""export const (\w+): typeof import\(["']([^"']+)["']\)""")
 NUXT_IMPORT = re.compile(r"""export \{([^}]*)\} from ["'](\.[^"']+)["']""")
+MSBUILD_USING = re.compile(r"<Using\s+([^>]*?)/?>")
+MSBUILD_REFERENCE = re.compile(r"""<ProjectReference\s+Include=["']([^"']+)["']""")
+ATTRIBUTE = re.compile(r"""(\w+)\s*=\s*["']([^"']*)["']""")
 
 
 def load(repo: str, tsconfigs: Iterable[str], aliases: Mapping[str, str], nuxt_dir: str) -> ProjectMaps:
@@ -19,11 +24,49 @@ def load(repo: str, tsconfigs: Iterable[str], aliases: Mapping[str, str], nuxt_d
     for tsconfig in tsconfigs:
         resolved.update(_tsconfig_aliases(repo, tsconfig))
     resolved.update(aliases)
+    csharp = _csharp_projects(repo)
     if not nuxt_dir:
-        return ProjectMaps(aliases=resolved)
+        return ProjectMaps(aliases=resolved, csharp_projects=csharp)
     components, auto_imports = _nuxt_auto_imports(repo, nuxt_dir)
     # Nitro (server/) has its own auto-imports; the app's composables and components are not visible there.
-    return ProjectMaps(resolved, components, auto_imports, ("server/",))
+    return ProjectMaps(resolved, components, auto_imports, ("server/",), csharp)
+
+
+def _csharp_projects(repo: str) -> dict[str, CsProject]:
+    """Every tracked .csproj: the directories it references, and its `<Using>` items together with those of every
+    Directory.Build.props above it. Static and aliased usings are left out: they do not open a namespace."""
+    try:
+        listing = git.git(repo, "ls-files", "-z", "--", "*.csproj", "*Directory.Build.props")
+    except git.GitError:  # not a git repository: no project files to read
+        return {}
+    tracked = [f for f in listing.split("\0") if f]
+    props = {posixpath.dirname(f): _usings(_read(repo, f)) for f in tracked if f.endswith("Directory.Build.props")}
+    projects = {}
+    for file in (f for f in tracked if f.endswith(".csproj")):
+        text, directory = _read(repo, file), posixpath.dirname(file)
+        inherited = [u for d, us in props.items() if d in {"", directory} or directory.startswith(d + "/") for u in us]
+        references = [
+            posixpath.dirname(posixpath.normpath(posixpath.join(directory, r.replace("\\", "/"))))
+            for r in MSBUILD_REFERENCE.findall(text)
+        ]
+        projects[directory] = CsProject(tuple(sorted({*_usings(text), *inherited})), tuple(sorted(set(references))))
+    return projects
+
+
+def _usings(text: str) -> list[str]:
+    result = []
+    for attributes in MSBUILD_USING.findall(text):
+        values = dict(ATTRIBUTE.findall(attributes))
+        if "Include" in values and "Alias" not in values and values.get("Static", "").lower() != "true":
+            result.append(values["Include"])
+    return result
+
+
+def _read(repo: str, path: str) -> str:
+    try:
+        return (Path(repo) / path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _relative(repo: str, base_dir: str, target: str) -> str:

@@ -24,7 +24,8 @@ def render(report: Report, findings: Iterable[Finding], top: int) -> str:
     h, g = report.history, report.structure
     out = [
         f"seamline · {report.repo}",
-        f"{h.commits_read} commits read, {h.commits_used} used, {h.commits_skipped_bulk} bulk commits skipped; "
+        f"{h.commits_read} commits read, {h.commits_used} used ({h.commits_unpaired} large ones without pairs), "
+        f"{h.commits_skipped_bulk} mechanical skipped; "
         f"{g.files} source files, {g.edges} dependencies, {g.modules} modules.",
     ]
     if h.commits_read == 0:

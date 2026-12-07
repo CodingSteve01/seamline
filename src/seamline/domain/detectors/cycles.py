@@ -43,5 +43,6 @@ def detect(graph: Graph, module: Mapping[str, str], focus: Set[str] = frozenset(
         ]
         if edited:
             evidence["edited"] = "; ".join(edited[:5])
-        findings.append(Finding(NAME, tuple(component), 1.0, PRINCIPLE, evidence, Kind.RULE))
+        weight = int(evidence["imports"])
+        findings.append(Finding(NAME, tuple(component), 1.0, PRINCIPLE, evidence, Kind.RULE, weight=weight))
     return findings
