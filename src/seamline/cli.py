@@ -111,11 +111,14 @@ def _hook(report: Report, findings: list[Finding], top: int, failed: bool) -> in
     """Facts block: stderr and exit 2, which Claude Code shows to the model. Signals only inform: PostToolUse
     `additionalContext` reaches the model without stopping it, so a judgement call stays the model's."""
     if failed:
-        print(_render("text", report, findings, top), file=sys.stderr)
+        print(
+            "seamline: this edit adds an architecture violation.\n" + text.render(report, findings, top, brief=True),
+            file=sys.stderr,
+        )
         return HOOK_BLOCKS
     if findings:
-        context = "seamline signals (not blocking; judge whether they apply):\n" + _render(
-            "text", report, findings, top
+        context = "seamline signals (not blocking; judge whether they apply):\n" + text.render(
+            report, findings, top, brief=True
         )
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}}))
     return 0

@@ -20,7 +20,18 @@ TITLES = {
 }
 
 
-def render(report: Report, findings: Iterable[Finding], top: int) -> str:
+def render(report: Report, findings: Iterable[Finding], top: int, *, brief: bool = False) -> str:
+    """`brief` leaves out run statistics and the legend: an agent hook needs the findings only."""
+    body = _body(report, list(findings), top)
+    if brief:
+        return "\n".join(body).strip("\n")
+    return "\n".join([*_header(report), *body, "", FACTOR_LEGEND])
+
+
+FACTOR_LEGEND = "Factor 0..1: how strongly a finding stands out within this repository (docs/method.md)."
+
+
+def _header(report: Report) -> list[str]:
     h, g = report.history, report.structure
     out = [
         f"seamline · {report.repo}",
@@ -32,7 +43,11 @@ def render(report: Report, findings: Iterable[Finding], top: int) -> str:
         out.append("History not read (no history-based detector enabled).")
     elif h.thin:
         out.append("Note: fewer than 300 usable commits. History-based factors are hints, not verdicts.")
-    chosen = list(findings)
+    return out
+
+
+def _body(report: Report, chosen: list[Finding], top: int) -> list[str]:
+    out: list[str] = []
     for detector, title in TITLES.items():
         same = [f for f in chosen if _group(f.detector) == detector]
         if detector == "forbidden-dependency":
@@ -48,8 +63,7 @@ def render(report: Report, findings: Iterable[Finding], top: int) -> str:
     if report.mirrors:
         out += ["", "Mirrored files (same name, same length, always together), probably generated; add to ignore:"]
         out += [f"  {a}  =  {b}" for a, b in report.mirrors]
-    out += ["", "Factor 0..1: how strongly a finding stands out within this repository (docs/method.md)."]
-    return "\n".join(out)
+    return out
 
 
 def _by_source(findings: list[Finding]) -> list[Finding]:
