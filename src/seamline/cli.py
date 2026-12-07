@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from seamline import __version__
-from seamline.adapters import baseline_file, config_file, git, history, project, rules, sources
+from seamline.adapters import baseline_file, config_file, git, history, hook, project, rules, sources
 from seamline.domain.analysis import Inputs, analyse
 from seamline.domain.baseline import new_or_worse, snapshot
 from seamline.domain.history import HistoryFacts, aggregate
@@ -19,6 +19,9 @@ from seamline.domain.settings import ALL_DETECTORS, Settings
 from seamline.render import json_report, sarif, text
 
 HISTORY_DETECTORS = {"god-file", "co-change"}
+# Deterministic and fast: what an agent hook can act on after every edit. Statistics belong in a report.
+HOOK_DETECTORS = ("rules", "cycle", "forbidden-dependency")
+HOOK_BLOCKS = 2  # Claude Code shows a PostToolUse hook's stderr to the model when it exits with 2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     gate = parser.add_argument_group("gate")
     gate.add_argument("--baseline", metavar="FILE", help="report only findings that are new or worse than FILE")
     gate.add_argument("--update-baseline", action="store_true", help="write all current findings to --baseline")
+    gate.add_argument("--claude-hook", action="store_true", help="Claude Code PostToolUse hook: judge the file named "
+                      f"on stdin with {','.join(HOOK_DETECTORS)}, report to stderr, exit 2 on a finding")  # fmt: skip
     gate.add_argument("--fail-on", choices=("none", "rule", "any"), help="exit 1 when such a finding is reported "
                       "(default: any with --baseline, otherwise none)")  # fmt: skip
     out = parser.add_argument_group("output")
@@ -65,6 +70,12 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.claude_hook:
+        args.files = hook.edited_files(sys.stdin.read())
+        if not args.files:
+            return 0
+        args.detectors = args.detectors or ",".join(HOOK_DETECTORS)
+        args.fail_on = args.fail_on or "any"
     overrides = {
         "since": args.since, "top": args.top, "min_similarity": args.min_similarity,
         "detectors": args.detectors.split(",") if args.detectors else None,
@@ -72,25 +83,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = config_file.load(args.repo, args.config, overrides)
         only = _scope(args)
-        report = run(args.repo, settings, only)
+        report = run(args.repo, settings, only) if only != set() else None
     except (config_file.ConfigError, git.GitError, rules.RulesError) as error:
         print(f"seamline: {error}", file=sys.stderr)
-        return 2
-    findings = [f for f in report.findings if only is None or set(f.files) & only]
+        return 0 if args.claude_hook else 2  # a broken checker must never stop the agent's work
+    if report is None:
+        return 0
+    findings = [f for f in report.findings if only is None or _touches(f, only)]
     if args.baseline and args.update_baseline:
         baseline_file.write(args.baseline, snapshot(findings))
     elif args.baseline:
         findings = new_or_worse(findings, baseline_file.read(args.baseline))
+    failed = _fails(args.fail_on or ("any" if args.baseline and not args.update_baseline else "none"), findings)
+    if args.claude_hook:
+        if failed:
+            print(_render("text", report, findings, settings.top), file=sys.stderr)
+        return HOOK_BLOCKS if failed else 0
     print(_render(args.format, report, findings, settings.top))
-    return (
-        1 if _fails(args.fail_on or ("any" if args.baseline and not args.update_baseline else "none"), findings) else 0
-    )
+    return 1 if failed else 0
+
+
+def _touches(finding: Finding, only: set[str]) -> bool:
+    """A finding concerns a file it names, or a module (directory) the file lies in, as cycles name modules."""
+    return any(path == name or path.startswith(name.rstrip("/") + "/") for name in finding.files for path in only)
 
 
 def _scope(args: argparse.Namespace) -> set[str] | None:
     if args.files:
         root = Path(args.repo).resolve()
-        return {str(Path(f).resolve().relative_to(root)) if Path(f).is_absolute() else f for f in args.files}
+        absolute = [Path(f).resolve() if Path(f).is_absolute() else root / f for f in args.files]
+        return {str(f.relative_to(root)) for f in absolute if f.is_relative_to(root)}
     if args.staged or args.changed_since:
         return git.changed_files(args.repo, args.changed_since, args.staged)
     return None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 from pathlib import Path
@@ -98,3 +99,44 @@ def test_tsconfig_paths_and_nuxt_maps_resolve_to_repository_files(tmp_path: Path
     assert maps.components == {"RowList": "app/components/RowList.vue"}
     assert maps.auto_imports == {"useRows": "app/composables/useRows", "useColumns": "app/composables/useRows"}
     assert maps.auto_import_excludes == ("server/",)
+
+
+def test_files_outside_the_repository_are_ignored(repo: Repo, tmp_path: Path) -> None:
+    repo.commit("init", "a.ts")
+    assert main(["--repo", repo.path, "--files", str(tmp_path / "elsewhere.ts"), "--fail-on", "any"]) == 0
+
+
+def test_a_cycle_is_reported_for_a_file_inside_one_of_its_modules(repo: Repo) -> None:
+    repo.write("seamline.toml", 'detectors = ["cycle"]\nmodule_depth = 1\n')
+    repo.write("orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
+    repo.write("billing/price.ts", "import { list } from '../orders/list'\nexport const price = list\n")
+    repo.commit("init")
+    assert main(["--repo", repo.path, "--files", "orders/list.ts", "--fail-on", "any"]) == 1
+
+
+def hook_input(monkeypatch: pytest.MonkeyPatch, payload: str) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+
+
+@needs_ast_grep
+def test_claude_hook_blocks_with_the_findings_of_the_edited_file(
+    nuxt: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edited = str(nuxt.root / "app/components/RowList.vue")
+    hook_input(monkeypatch, json.dumps({"tool_name": "Edit", "tool_input": {"file_path": edited}}))
+    assert main(["--repo", nuxt.path, "--claude-hook"]) == 2
+    assert "component-fetches-data" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("payload", ["", "not json", '{"tool_input": {}}', '{"tool_input": {"file_path": "/x/y.md"}}'])
+def test_claude_hook_never_blocks_without_a_finding(repo: Repo, monkeypatch: pytest.MonkeyPatch, payload: str) -> None:
+    repo.commit("init", "a.ts")
+    hook_input(monkeypatch, payload)
+    assert main(["--repo", repo.path, "--claude-hook"]) == 0
+
+
+def test_claude_hook_does_not_block_on_its_own_errors(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo.write("seamline.toml", "unknown_key = 1\n")
+    repo.commit("init", "a.ts")
+    hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(repo.root / "a.ts")}}))
+    assert main(["--repo", repo.path, "--claude-hook"]) == 0
