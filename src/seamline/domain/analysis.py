@@ -23,6 +23,7 @@ class Inputs:
     sources: Iterable[SourceFile]
     matches: Iterable[RuleMatch] = ()
     maps: structure.ProjectMaps = NO_MAPS
+    focus: frozenset[str] = frozenset()  # files a change or hook is about; detectors may say more about them
 
 
 def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
@@ -45,7 +46,7 @@ def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
     if "clone" in on:
         found += [_with_co_changes(f, facts) for f in clones.detect(prints, settings.min_similarity)]
     if "cycle" in on:
-        found += cycles.detect(graph, module)
+        found += cycles.detect(graph, module, inputs.focus)
     if "forbidden-dependency" in on:
         found += forbidden.detect(graph, settings.forbid)
     if "hub" in on:

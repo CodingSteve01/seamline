@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 
 from seamline.domain.model import EvidenceValue, Finding, Kind
 from seamline.domain.structure import Graph, module_edges, strongly_connected
@@ -12,11 +12,12 @@ NAME = "cycle"
 PRINCIPLE = "Dependencies point one way: a cycle between modules makes them one module with several names."
 
 
-def detect(graph: Graph, module: Mapping[str, str]) -> list[Finding]:
+def detect(graph: Graph, module: Mapping[str, str], focus: Set[str] = frozenset()) -> list[Finding]:
     """One finding per strongly connected component of the module graph, with the cheapest edge to cut.
 
     The cheapest cut is the module dependency inside the cycle backed by the fewest file imports: usually the one
-    that was added by accident.
+    that was added by accident. For files in `focus` (the files a hook was called for) the finding also names their
+    own imports inside the cycle: those are the ones the edit can take back.
     """
     between = module_edges(graph, module)
     successors: dict[str, set[str]] = defaultdict(set)
@@ -34,5 +35,13 @@ def detect(graph: Graph, module: Mapping[str, str]) -> list[Finding]:
             "imports": sum(len(e) for e in inside.values()),
             "cut": f"{a} -> {b} ({len(weakest)} imports, e.g. {source} -> {target})",
         }
+        edited = [
+            f"{a} -> {b} ({source} -> {target})"
+            for (a, b), edges in sorted(inside.items())
+            for source, target in sorted(edges)
+            if source in focus
+        ]
+        if edited:
+            evidence["edited"] = "; ".join(edited[:5])
         findings.append(Finding(NAME, tuple(component), 1.0, PRINCIPLE, evidence, Kind.RULE))
     return findings

@@ -66,7 +66,8 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
         targets = [f.path for f in files if only is None or f.path in only]
         matches = rules.run(repo, targets, settings.packs, settings.rules_dir)
     maps = project.load(repo, settings.tsconfig, settings.aliases, settings.nuxt_dir)
-    return analyse(Inputs(str(Path(repo).resolve()), facts, files, matches, maps), settings, policy)
+    inputs = Inputs(str(Path(repo).resolve()), facts, files, matches, maps, frozenset(only or ()))
+    return analyse(inputs, settings, policy)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

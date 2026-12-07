@@ -138,6 +138,16 @@ def test_cycle_names_the_cheapest_cut() -> None:
     assert str(finding.evidence["cut"]).startswith("billing -> orders (1 imports")
 
 
+def test_cycle_names_the_edges_of_the_files_in_focus() -> None:
+    """In a hook the edited file's own imports into the cycle matter, not the cheapest cut somewhere else."""
+    g = graph([("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts"), ("billing/b.ts", "orders/a.ts")])
+    module = {f: f.split("/")[0] for f in ("orders/a.ts", "orders/c.ts", "billing/b.ts")}
+    [finding] = cycles.detect(g, module, focus={"orders/c.ts"})
+    assert finding.evidence["edited"] == "orders -> billing (orders/c.ts -> billing/b.ts)"
+    [without] = cycles.detect(g, module)
+    assert "edited" not in without.evidence
+
+
 def test_forbidden_dependency_is_one_finding_per_edge() -> None:
     g = graph([("ui/A.kt", "db/D.kt"), ("ui/A.kt", "db/E.kt"), ("ui/A.kt", "ui/B.kt")])
     found = forbidden.detect(g, (Forbid("ui/*", "db/*", "UI must not touch the database"),))

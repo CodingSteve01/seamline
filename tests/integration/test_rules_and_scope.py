@@ -155,3 +155,18 @@ def test_a_cycle_between_domains_spread_over_layer_projects_is_reported(repo: Re
     )
     repo.commit("init")
     assert main(["--repo", repo.path, "--files", "Shop.Domain.Orders.Application/Place.cs", "--fail-on", "any"]) == 1
+
+
+def test_the_hook_names_the_import_that_closed_the_cycle(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.write("seamline.toml", "module_depth = 1\n")
+    repo.write("billing/price.ts", "import { list } from '../orders/list'\nexport const price = list\n")
+    repo.write("orders/list.ts", "export const list = 1\n")
+    repo.commit("init")
+    repo.write("orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
+    hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(repo.root / "orders/list.ts")}}))
+    assert main(["--repo", repo.path, "--claude-hook"]) == 2
+    assert (
+        "closed by the edited file: orders -> billing (orders/list.ts -> billing/price.ts)" in capsys.readouterr().err
+    )

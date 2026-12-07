@@ -88,7 +88,10 @@ def _finding(finding: Finding) -> list[str]:
     if finding.detector == "cycle":
         root = posixpath.commonpath(finding.files) if len(finding.files) > 1 else ""
         names = ", ".join(m[len(root) :].lstrip("/") or m for m in finding.files)
-        return [f"  {len(finding.files)} modules in {root or './'}: {names}", f"        cheapest cut: {e['cut']}"]
+        lines = [f"  {len(finding.files)} modules in {root or './'}: {names}"]
+        if "edited" in e:
+            lines.append(f"        closed by the edited file: {e['edited']}")
+        return [*lines, f"        cheapest cut: {e['cut']}"]
     if len(finding.files) == 1:
         return [f"  {finding.factor:.2f}  {finding.files[0]}", f"        {_describe(finding.detector, e)}"]
     prefix = posixpath.commonpath(finding.files)
