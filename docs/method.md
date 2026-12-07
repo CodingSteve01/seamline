@@ -170,9 +170,11 @@ resolution (below). Factors of signals are ranks within one repository, not prob
 ## Baseline
 
 A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The
-baseline maps fingerprints to factor, weight and, for cycles, a ten-character key per file import inside it. A
-finding is new when its fingerprint is missing, and worse when its factor rose by at least 0.05, its weight grew, or
-it holds a part the baseline does not know: a cycle between the same modules is worse when it gains an import, and
-also when one import was removed and another added. A baseline is written only from a run over the whole
+baseline maps fingerprints to factor, weight, kind (fact or signal) and, for cycles, a ten-character key per file
+import inside it. A finding is new when its fingerprint is missing, and worse when its factor rose by at least 0.05,
+its weight grew, it holds a part the baseline does not know, or it was accepted as a signal and is a fact now: a
+cycle between the same modules is worse when it gains an import, also when one import was removed and another added,
+and when it no longer needs an inferred edge. Baselines written before the kind was stored (version 2) leave it
+unknown, so nothing escalates against them until the baseline is written again. A baseline is written only from a run over the whole
 repository. With a baseline the gate fails on new or worse facts (`--fail-on rule`); `--fail-on any` is the strict
 mode that fails on new signals too.

@@ -1,6 +1,11 @@
-from seamline.domain.baseline import new_or_worse, snapshot
+import json
+from dataclasses import replace
+from pathlib import Path
+
+from seamline.adapters import baseline_file
+from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot
 from seamline.domain.detectors import rules
-from seamline.domain.model import Finding, RuleMatch
+from seamline.domain.model import Finding, Kind, RuleMatch
 
 
 def finding(files: tuple[str, ...], factor: float) -> Finding:
@@ -28,7 +33,7 @@ def test_a_cycle_that_gains_imports_is_worse_although_modules_and_factor_stay() 
 
 
 def test_an_old_baseline_without_weights_still_works() -> None:
-    old = {finding(("a", "b"), 0.6).fingerprint: 0.6}
+    old = {finding(("a", "b"), 0.6).fingerprint: Accepted(0.6)}
     grown = Finding("clone", ("a", "b"), 0.6, "p", {}, weight=9)
     assert new_or_worse([grown], old) == []
 
@@ -60,3 +65,33 @@ def test_a_match_inside_another_match_of_the_same_rule_is_one_finding() -> None:
         (5, 'h.writableDatabase.execSQL("DELETE")'),
         (9, "h.writableDatabase"),
     ]
+
+
+def test_a_signal_that_became_a_fact_is_worse() -> None:
+    """A cycle accepted while it needed an inferred edge now holds on verified edges alone: it may block now."""
+    signal = Finding("cycle", ("billing", "orders"), 1.0, "p", {}, Kind.SMELL, weight=2, parts=("a -> b", "b -> a"))
+    fact = replace(signal, kind=Kind.RULE)
+    assert new_or_worse([fact], snapshot([signal])) == [fact]
+    assert new_or_worse([signal], snapshot([fact])) == []
+
+
+def test_a_baseline_without_kinds_does_not_escalate() -> None:
+    """Version 2 did not store the kind: unknown is not a signal, so nothing escalates."""
+    fact = Finding("cycle", ("billing", "orders"), 1.0, "p", {}, Kind.RULE, weight=2, parts=("a -> b",))
+    old = {fact.fingerprint: Accepted(1.0, 2, frozenset(map(part_key, fact.parts)))}
+    assert new_or_worse([fact], old) == []
+
+
+def test_the_baseline_file_keeps_the_kind_and_reads_version_2(tmp_path: Path) -> None:
+    signal = Finding("cycle", ("billing", "orders"), 1.0, "p", {}, Kind.SMELL, weight=2, parts=("a -> b",))
+    fact = replace(signal, kind=Kind.RULE)
+    path = str(tmp_path / "baseline.json")
+    baseline_file.write(path, snapshot([signal]))
+    assert new_or_worse([fact], baseline_file.read(path)) == [fact]
+    version_2 = {"version": 2, "findings": {signal.fingerprint: [1.0, 2, [part_key("a -> b")]]}}
+    Path(path).write_text(json.dumps(version_2), encoding="utf-8")
+    assert new_or_worse([fact], baseline_file.read(path)) == []
+    assert new_or_worse([replace(fact, parts=("c -> d",))], baseline_file.read(path))  # parts still count
+    version_1 = {"version": 1, "findings": {signal.fingerprint: 1.0}}
+    Path(path).write_text(json.dumps(version_1), encoding="utf-8")
+    assert new_or_worse([replace(fact, weight=9)], baseline_file.read(path)) == []
