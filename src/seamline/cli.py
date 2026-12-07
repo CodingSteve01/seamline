@@ -29,7 +29,9 @@ HOOK_BLOCKS = 2  # Claude Code shows a PostToolUse hook's stderr to the model wh
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="seamline", description="Architecture smells from git history and code.")
     parser.add_argument("--version", action="version", version=f"seamline {__version__}")
-    parser.add_argument("--repo", default=".")
+    parser.add_argument(
+        "--repo", help="default: the current directory; with --claude-hook the edited file's repository"
+    )
     parser.add_argument("--config", help="default: <repo>/seamline.toml if it exists")
     what = parser.add_argument_group("what to judge")
     what.add_argument("--detectors", help=f"comma-separated subset of {','.join(ALL_DETECTORS)}")
@@ -73,12 +75,9 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.claude_hook:
-        args.files = hook.edited_files(sys.stdin.read())
-        if not args.files:
-            return 0
-        args.detectors = args.detectors or ",".join(HOOK_DETECTORS)
-        args.fail_on = args.fail_on or "rule"
+    if args.claude_hook and not _hook_args(args):
+        return 0
+    args.repo = args.repo or "."
     overrides = {
         "since": args.since, "top": args.top, "min_similarity": args.min_similarity,
         "detectors": args.detectors.split(",") if args.detectors else None,
@@ -105,6 +104,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _hook(report, findings, settings.top, failed)
     print(_render(args.format, report, findings, settings.top))
     return 1 if failed else 0
+
+
+def _hook_args(args: argparse.Namespace) -> bool:
+    """Fills in what the hook command leaves out, so one command line runs in bash and PowerShell alike: the
+    repository is the edited file's, the baseline is `.seamline/baseline.json` in it. False: nothing to judge."""
+    args.files = hook.edited_files(sys.stdin.read())
+    if not args.files:
+        return False
+    if args.repo is None:
+        try:
+            args.repo = git.toplevel(args.files[0])
+        except git.GitError:
+            return False
+    default_baseline = Path(args.repo) / ".seamline" / "baseline.json"
+    if args.baseline is None and default_baseline.is_file():
+        args.baseline = str(default_baseline)
+    args.detectors = args.detectors or ",".join(HOOK_DETECTORS)
+    args.fail_on = args.fail_on or "rule"
+    return True
 
 
 def _hook(report: Report, findings: list[Finding], top: int, failed: bool) -> int:
@@ -137,7 +155,7 @@ def _scope(args: argparse.Namespace) -> set[str] | None:
     if args.files:
         root = Path(args.repo).resolve()
         absolute = [Path(f).resolve() if Path(f).is_absolute() else root / f for f in args.files]
-        return {str(f.relative_to(root)) for f in absolute if f.is_relative_to(root)}
+        return {f.relative_to(root).as_posix() for f in absolute if f.is_relative_to(root)}
     if args.staged or args.changed_since:
         return git.changed_files(args.repo, args.changed_since, args.staged)
     return None
