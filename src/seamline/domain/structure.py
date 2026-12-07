@@ -9,8 +9,9 @@
 
 Every edge knows whether it is verified. Imports, Nuxt's maps, Kotlin names (camelCase properties make a PascalCase
 name a type, object or composable), C# qualified names and aliases are. A C# name is verified where it stands in a
-type position (declaration, `new`, generic argument, cast, base list, attribute); seen only as `Name.Member` it may
-be a property of that name, so the edge is inferred. Facts need verified edges.
+type position (declaration, `new`, generic argument, cast, base list, attribute) and declared in exactly one visible
+namespace; seen only as `Name.Member` it may be a property of that name, and declared in two namespaces it needs the
+compiler's lookup rules, so the edge is inferred. Facts need verified edges.
 
 External packages are never edges. Only production files take part.
 """
@@ -192,14 +193,20 @@ Types = Mapping[str, Mapping[str, set[str]]]  # namespace -> name -> declaring f
 
 
 def _csharp_targets(s: Symbols, types: Types, global_usings: Iterable[str]) -> dict[str, bool]:
-    """Files a C# file uses -> whether the use is verified (qualified, or the name stands in a type position)."""
+    """Files a C# file uses -> whether the use is verified: qualified, or the name stands in a type position and is
+    declared in exactly one visible namespace. Two namespaces with the same name need the compiler's lookup rules,
+    so both edges are inferred; several files in one namespace are one partial type."""
     targets: dict[str, bool] = {}
     idents = s.idents | {f"{name}Attribute" for name in s.idents}  # [Required] is RequiredAttribute
     typed = s.types | {f"{name}Attribute" for name in s.types}
+    found: dict[str, list[set[str]]] = defaultdict(list)  # name -> declaring files, one set per namespace
     for namespace in _visible(s, global_usings):
         declared = types.get(namespace, {})
         for name in idents & declared.keys():
-            targets.update({t: targets.get(t, False) or name in typed for t in declared[name]})
+            found[name].append(declared[name])
+    for name, places in found.items():
+        verified = name in typed and len(places) == 1
+        targets.update({t: targets.get(t, False) or verified for files in places for t in files})
     for name in s.qualified:
         namespace, _, short = name.rpartition(".")
         targets.update(dict.fromkeys(types.get(namespace, {}).get(short, set()), True))

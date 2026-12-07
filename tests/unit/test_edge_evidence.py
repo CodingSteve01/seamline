@@ -90,3 +90,38 @@ def test_a_forbidden_dependency_on_an_inferred_edge_is_a_signal() -> None:
     g = chain([("ui/A.kt", "db/D.kt", True), ("ui/A.kt", "db/E.kt", False)])
     found = forbidden.detect(g, (Forbid("ui/*", "db/*", "UI must not touch the database"),))
     assert [f.kind for f in found] == [Kind.RULE, Kind.SMELL]
+
+
+def test_a_csharp_name_declared_in_two_visible_namespaces_is_inferred() -> None:
+    """Without semantic resolution seamline cannot tell which `Order` the file means: both edges are guesses."""
+    files = {
+        "Api/A.cs": extract("a.cs", "using Orders;\nusing Legacy;\nnamespace Api;\nclass A { Order o; }"),
+        "O/Order.cs": ORDER,
+        "L/Order.cs": extract("l.cs", "namespace Legacy;\npublic class Order {}"),
+    }
+    g = build(files, ProjectMaps())
+    assert g.edges["Api/A.cs"] == {"O/Order.cs", "L/Order.cs"}
+    assert g.inferred == {("Api/A.cs", "O/Order.cs"), ("Api/A.cs", "L/Order.cs")}
+
+
+def test_a_partial_type_in_one_namespace_stays_verified() -> None:
+    """Several files, one namespace: one partial type, so the name is not ambiguous."""
+    files = {
+        "Api/A.cs": extract("a.cs", "using Orders;\nnamespace Api;\nclass A { Order o; }"),
+        "O/Order.cs": extract("o.cs", "namespace Orders;\npublic partial class Order {}"),
+        "O/Order.Lines.cs": extract("p.cs", "namespace Orders;\npublic partial class Order {}"),
+    }
+    g = build(files, ProjectMaps())
+    assert g.edges["Api/A.cs"] == {"O/Order.cs", "O/Order.Lines.cs"}
+    assert g.verified("Api/A.cs", "O/Order.cs")
+    assert g.verified("Api/A.cs", "O/Order.Lines.cs")
+
+
+def test_a_qualified_name_stays_verified_where_the_short_name_is_ambiguous() -> None:
+    files = {
+        "Api/A.cs": extract("a.cs", "using Orders;\nusing Legacy;\nnamespace Api;\nclass A { Orders.Order o; }"),
+        "O/Order.cs": ORDER,
+        "L/Order.cs": extract("l.cs", "namespace Legacy;\npublic class Order {}"),
+    }
+    g = build(files, ProjectMaps())
+    assert g.verified("Api/A.cs", "O/Order.cs")
