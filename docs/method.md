@@ -77,6 +77,8 @@ An edge A -> B means A cannot be understood without B. Only exact resolution, no
 - **Kotlin**: imports by fully qualified name, wildcard imports, and names of the file's own package.
 - **C#**: a type name used in a file points to the files that declare it in a visible namespace: the file's own
   and enclosing namespaces, its usings and the project's global usings.
+  Only types declared directly in a namespace count: a nested type (`Codes` inside `OrderErrors`) is reached
+  through its outer type, so two files with a nested `Codes` each do not depend on each other.
 
 Every edge records whether it is **verified**. Imports, Nuxt's maps, Kotlin names (properties are camelCase by
 convention, so a PascalCase name is a type, an object or a composable), C# fully qualified names and aliases are. A
