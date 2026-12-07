@@ -15,7 +15,7 @@ them.
 | Dependencies (edges) | 79,597 | 1,813 | 1,287 |
 | Commits read / usable | 4,186 / 3,010 | 163 / 86 (thin) | 424 / 199 (thin) |
 | Packs | `vue` | `vue-nuxt` | `android` |
-| Findings | 326 | 10 | 27 |
+| Findings | 302 | 10 | 27 |
 
 ## How the findings were judged
 
