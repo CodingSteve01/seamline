@@ -40,6 +40,7 @@ CS_TYPED = tuple(  # a PascalCase name where only a type can stand; `Name.Member
         r"\b([A-Z]\w*)\s*(?:<[^;{}()]*>)?\s*\??\s*(?:\[\s*\])?\s+@?[A-Za-z_]\w*\s*(?=[;,=){])",  # declaration
     )
 )
+CS_BLOCK = re.compile(r"[{};]")
 CS_BASES = re.compile(r"\b(?:class|interface|record|struct)\s+\w+(?:<[^{;]*?>)?(?:\([^)]*\))?\s*:\s*([^{;]+)")
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w{2,}\b")
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
@@ -48,7 +49,7 @@ STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
 @dataclass(frozen=True)
 class Symbols:
     namespace: str = ""  # C# namespace or Kotlin package
-    declares: tuple[str, ...] = ()  # top-level names this file defines
+    declares: tuple[str, ...] = ()  # top-level names this file defines (C#: not nested types)
     imports: tuple[str, ...] = ()  # TS specifiers, Kotlin FQNs, C# namespaces
     global_imports: tuple[str, ...] = ()  # C# `global using`
     qualified: tuple[str, ...] = ()  # C# dotted names (fully qualified uses, alias targets); resolved if one is a type
@@ -109,7 +110,7 @@ def _csharp(text: str) -> Symbols:
     usings = CS_USING.findall(code)
     return Symbols(
         namespace=namespace.group(1) if namespace else "",
-        declares=tuple(dict.fromkeys(CS_DECLARATION.findall(code))),
+        declares=_csharp_top_level_types(STRING.sub(" ", code)),
         imports=tuple(name for is_global, name in usings if not is_global),
         global_imports=tuple(name for is_global, name in usings if is_global),
         qualified=tuple(
@@ -118,6 +119,24 @@ def _csharp(text: str) -> Symbols:
         idents=_code_identifiers(code),
         types=_csharp_types(STRING.sub(" ", code)),
     )
+
+
+def _csharp_top_level_types(code: str) -> tuple[str, ...]:
+    """Types declared directly in a namespace. A nested type (`Codes` inside `OrderErrors`) is reached through its
+    outer type, so registering it in the namespace would link every file that declares a `Codes` of its own."""
+    names: list[str] = []
+    inside: list[bool] = []  # per open brace: does it open a type body?
+    start = 0
+    for mark in CS_BLOCK.finditer(code):
+        declaration = CS_DECLARATION.search(code, start, mark.start())
+        if declaration and not any(inside):
+            names.append(declaration.group(1))
+        if mark.group() == "{":
+            inside.append(declaration is not None)
+        elif mark.group() == "}" and inside:
+            inside.pop()
+        start = mark.end()
+    return tuple(dict.fromkeys(names))
 
 
 def _csharp_types(code: str) -> frozenset[str]:

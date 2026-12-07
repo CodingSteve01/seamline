@@ -43,6 +43,46 @@ def test_csharp_namespace_usings_and_types() -> None:
     assert s.declares == ("OrderDto", "OrdersController")
 
 
+def test_csharp_declares_top_level_types_only() -> None:
+    text = (
+        "namespace Orders.Errors;\n"
+        "public static class OrderErrors\n{\n"
+        '    public static class Codes { public const string NotFound = "x"; }\n'
+        "    private sealed record Hint(string Text);\n"
+        "    public static string Code() { var s = new { A = 1 }; return Codes.NotFound; }\n"
+        "}\n"
+        "public enum OrderState { Open, Closed }\n"
+        "public sealed record OrderId(int Value);\n"
+    )
+    assert extract("OrderErrors.cs", text).declares == ("OrderErrors", "OrderState", "OrderId")
+
+
+def test_csharp_declares_types_inside_a_block_namespace() -> None:
+    text = "namespace Orders\n{\n    public class Order\n    {\n        public class Line {}\n    }\n    interface IOrders {}\n}\n"
+    assert extract("Order.cs", text).declares == ("Order", "IOrders")
+
+
+def test_a_nested_type_name_does_not_link_sibling_files() -> None:
+    def errors(name: str) -> str:
+        return (
+            f"namespace Orders.Errors;\npublic static class {name}\n{{\n"
+            '    public static class Codes { public const string NotFound = "x"; }\n'
+            "    public static string Code() => Codes.NotFound;\n}\n"
+        )
+
+    files = {
+        "Errors/OrderErrors.cs": extract("a.cs", errors("OrderErrors")),
+        "Errors/LineErrors.cs": extract("b.cs", errors("LineErrors")),
+        "Handlers/H.cs": extract(
+            "c.cs",
+            "using Orders.Errors;\nnamespace Orders.Handlers;\nclass H { string C => OrderErrors.Codes.NotFound; }",
+        ),
+    }
+    edges = build(files, ProjectMaps()).edges
+    assert edges.get("Errors/OrderErrors.cs", set()) == set()
+    assert edges["Handlers/H.cs"] == {"Errors/OrderErrors.cs"}
+
+
 def test_pascal_case_of_tags() -> None:
     assert pascal("active-filter-card") == pascal("ActiveFilterCard") == "ActiveFilterCard"
 
