@@ -105,7 +105,9 @@ def test_not_a_repository_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "seamline: git" in capsys.readouterr().err
 
 
-def test_baseline_blocks_only_new_findings(history: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_strict_baseline_blocks_only_new_findings(
+    history: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     baseline = str(tmp_path / "baseline.json")
     args = ["--repo", history.path, "--since", "10 years ago", "--baseline", baseline]
     assert main([*args, "--update-baseline"]) == 0
@@ -113,6 +115,8 @@ def test_baseline_blocks_only_new_findings(history: Repo, tmp_path: Path, capsys
     history.write("editors/TextEditor.vue", EDITOR + "\nconst extra = 1\n")
     history.commit("feat: another copy")
     capsys.readouterr()
-    assert main([*args, "--json"]) == 1
+    assert main([*args, "--json"]) == 0, "a clone is a signal: reported, not blocking"
+    capsys.readouterr()
+    assert main([*args, "--json", "--fail-on", "any"]) == 1
     [new] = json.loads(capsys.readouterr().out)["findings"]
     assert "editors/TextEditor.vue" in new["files"]

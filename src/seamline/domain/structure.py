@@ -7,6 +7,11 @@
 - C#: type names used that are declared in a namespace the file can see (its own and enclosing namespaces, its
   usings, global usings).
 
+Every edge knows whether it is verified. Imports, Nuxt's maps, Kotlin names (camelCase properties make a PascalCase
+name a type, object or composable), C# qualified names and aliases are. A C# name is verified where it stands in a
+type position (declaration, `new`, generic argument, cast, base list, attribute); seen only as `Name.Member` it may
+be a property of that name, so the edge is inferred. Facts need verified edges.
+
 External packages are never edges. Only production files take part.
 """
 
@@ -27,10 +32,20 @@ TS_EXTENSIONS = ("", ".ts", ".tsx", ".js", ".mjs", ".jsx", ".vue", "/index.ts", 
 @dataclass
 class Graph:
     edges: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))  # file -> files it depends on
+    inferred: set[tuple[str, str]] = field(default_factory=set)  # edges that rest on a name match only
 
-    def add(self, source: str, target: str) -> None:
-        if source != target:
-            self.edges[source].add(target)
+    def add(self, source: str, target: str, *, verified: bool = True) -> None:
+        if source == target:
+            return
+        known = target in self.edges[source]
+        self.edges[source].add(target)
+        if verified:
+            self.inferred.discard((source, target))
+        elif not known:
+            self.inferred.add((source, target))
+
+    def verified(self, source: str, target: str) -> bool:
+        return (source, target) not in self.inferred
 
     def incoming(self) -> dict[str, set[str]]:
         result: dict[str, set[str]] = defaultdict(set)
@@ -168,16 +183,27 @@ def _csharp_edges(graph: Graph, symbols: Mapping[str, Symbols], projects: Mappin
             types[s.namespace][name].add(path)
     allowed = {directory: _references(directory, projects) for directory in projects}
     for source, s in csharp.items():
-        targets: set[str] = set()
-        idents = s.idents | {f"{name}Attribute" for name in s.idents}  # [Required] is RequiredAttribute
-        for namespace in _visible(s, global_usings[project[source]]):
-            targets |= _used(idents, types.get(namespace, {}))
-        for name in s.qualified:
-            namespace, _, short = name.rpartition(".")
-            targets |= types.get(namespace, {}).get(short, set())
-        for target in targets:
+        for target, verified in _csharp_targets(s, types, global_usings[project[source]]).items():
             if project[source] not in allowed or project[target] in allowed[project[source]]:
-                graph.add(source, target)
+                graph.add(source, target, verified=verified)
+
+
+Types = Mapping[str, Mapping[str, set[str]]]  # namespace -> name -> declaring files
+
+
+def _csharp_targets(s: Symbols, types: Types, global_usings: Iterable[str]) -> dict[str, bool]:
+    """Files a C# file uses -> whether the use is verified (qualified, or the name stands in a type position)."""
+    targets: dict[str, bool] = {}
+    idents = s.idents | {f"{name}Attribute" for name in s.idents}  # [Required] is RequiredAttribute
+    typed = s.types | {f"{name}Attribute" for name in s.types}
+    for namespace in _visible(s, global_usings):
+        declared = types.get(namespace, {})
+        for name in idents & declared.keys():
+            targets.update({t: targets.get(t, False) or name in typed for t in declared[name]})
+    for name in s.qualified:
+        namespace, _, short = name.rpartition(".")
+        targets.update(dict.fromkeys(types.get(namespace, {}).get(short, set()), True))
+    return targets
 
 
 def _project_of(path: str, projects: Mapping[str, CsProject]) -> str:

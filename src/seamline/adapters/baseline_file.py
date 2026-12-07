@@ -10,7 +10,7 @@ from seamline.domain.baseline import Accepted
 
 
 def read(path: str) -> dict[str, Accepted]:
-    """Version 1 stored a factor per fingerprint, version 2 a [factor, weight] pair; both are read."""
+    """Version 1 stored a factor per fingerprint, version 2 [factor, weight] or [factor, weight, [part keys]]."""
     file = Path(path)
     if not file.exists():
         return {}
@@ -19,6 +19,8 @@ def read(path: str) -> dict[str, Accepted]:
 
 
 def _accepted(value: object) -> Accepted:
+    if isinstance(value, list) and len(value) == 3:
+        return (float(value[0]), int(value[1]), frozenset(map(str, value[2])))
     if isinstance(value, list):
         return (float(value[0]), int(value[1]))
     return float(str(value))
@@ -27,5 +29,11 @@ def _accepted(value: object) -> Accepted:
 def write(path: str, snapshot: Mapping[str, Accepted]) -> None:
     file = Path(path)
     file.parent.mkdir(parents=True, exist_ok=True)
-    rows = {k: list(v) if isinstance(v, tuple) else v for k, v in snapshot.items()}
+    rows = {k: _row(v) for k, v in snapshot.items()}
     file.write_text(json.dumps({"version": 2, "findings": rows}, indent=1) + "\n", encoding="utf-8")
+
+
+def _row(accepted: Accepted) -> object:
+    if not isinstance(accepted, tuple):
+        return accepted
+    return [*accepted[:2], sorted(accepted[2])] if len(accepted) == 3 else list(accepted)

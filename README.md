@@ -69,9 +69,9 @@ Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[ru
 
 | Pack | Rules |
 |---|---|
-| `vue-nuxt` | component fetches data itself; state at module scope of a composable; business rule (status compare) in a component |
+| `vue-nuxt` | state at module scope of a composable (error); component fetches data itself; business rule (status compare) in a component (warnings) |
 | `vue` | component fetches data itself; business rule in a component |
-| `android` | screen (Fragment, Activity, Dialog, Adapter) writes through a repository, DAO or API; screen runs raw SQL |
+| `android` | screen (Fragment, Activity, Dialog, Adapter) runs raw SQL (error); writes through a repository, DAO or API, or saves a model itself (warnings) |
 
 Own rules: any ast-grep rule directory via `rules_dir`.
 
@@ -117,7 +117,8 @@ Tests (`test/`, `*.spec.ts`, `*Tests.cs`, `androidTest/`, `cypress/`, …), gene
 
 ```bash
 seamline --baseline .seamline/baseline.json --update-baseline   # once: accept today's findings
-seamline --baseline .seamline/baseline.json                     # exit 1 on a new or clearly worse finding
+seamline --baseline .seamline/baseline.json                     # exit 1 on a new or worse fact
+seamline --baseline .seamline/baseline.json --fail-on any       # strict: new signals fail too
 seamline --changed-since origin/main --format sarif > seamline.sarif   # pull request annotations
 seamline --staged --fail-on rule                                # pre-commit (lefthook, husky)
 seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook after an edit
@@ -125,8 +126,11 @@ seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook af
 
 The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
 touch the given files. A finding's identity is its detector, files and, for rules, the matched code; never line
-numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse.
-`--fail-on rule` fails only on facts: rules of severity error, cycles, forbidden dependencies. Statistics and rules of
+numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse, and
+so does a cycle with an import the baseline does not know.
+`--fail-on rule`, the default with a baseline, fails only on facts: rules of severity error, and cycles and forbidden
+dependencies on verified edges (a C# name seen only as `Name.Member` could be a property, so an edge resting on it
+makes a signal). Statistics and rules of
 severity warning are signals: reported, never blocking. Why, and where the analysis stops: [docs/method.md](docs/method.md#facts-and-signals).
 
 lefthook:
@@ -143,14 +147,17 @@ GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`
 ### Claude Code
 
 `--claude-hook` reads the PostToolUse input on stdin and judges the file Claude just wrote with the deterministic
-detectors (rules, cycles, forbidden dependencies). A new fact (rule of severity error, cycle, forbidden dependency)
-goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. For a cycle
+detectors (rules, cycles, forbidden dependencies). It finds the repository from the edited file and uses
+`.seamline/baseline.json` in it when present. A new fact goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. For a cycle
 it names the edited file's own imports that close it. A new signal (rule of severity warning) is passed on as
 `additionalContext`, without blocking: the model judges whether it applies. With a baseline only
-new findings count, so old debt does not nag on every edit. If seamline is missing, fails or the file is not code,
-the hook stays silent: it never blocks work for its own sake. About 1.5 seconds on a large repository.
+new findings count, so old debt does not nag on every edit. If seamline fails or the file is not code, the hook
+stays silent: it never blocks work for its own sake. About 1.5 seconds on a large repository.
 
-`.claude/settings.json`:
+`.claude/settings.json`, with the version pinned to a commit: `uvx` fetches it on the first edit (a few seconds) and
+runs it from its cache afterwards, offline too. Colleagues need [uv](https://docs.astral.sh/uv/) only. The command
+uses no shell variables, so it runs in bash and in PowerShell, which Claude Code uses on Windows without Git Bash.
+An update is a change of the pinned commit, together with the baseline it wrote.
 
 ```json
 {
@@ -161,8 +168,8 @@ the hook stays silent: it never blocks work for its own sake. About 1.5 seconds 
         "hooks": [
           {
             "type": "command",
-            "command": "command -v seamline >/dev/null || exit 0; seamline --repo \"$CLAUDE_PROJECT_DIR\" --claude-hook --baseline \"$CLAUDE_PROJECT_DIR/.seamline/baseline.json\"",
-            "timeout": 30
+            "command": "uvx --quiet --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@<commit>\" seamline --claude-hook",
+            "timeout": 90
           }
         ]
       }
