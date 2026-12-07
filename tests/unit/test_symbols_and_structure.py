@@ -1,7 +1,9 @@
 from seamline.domain.detectors import cycles, forbidden, hubs, misplaced
 from seamline.domain.detectors.forbidden import Forbid
+from seamline.domain.model import Finding, HistorySummary, Kind, Report, StructureSummary
 from seamline.domain.structure import CsProject, Graph, ProjectMaps, build, module_of, strongly_connected
 from seamline.domain.symbols import extract, pascal
+from seamline.render import text
 
 VUE = """<template>
   <ActiveFilterCard :x="1" /><order-row v-for="o in orders" />
@@ -294,3 +296,14 @@ def test_a_layer_above_is_not_misplaced() -> None:
     pairs = [("app/Service.ts", f"domain/e{i}.ts") for i in range(12)]
     module = {f: f.split("/")[0] for p in pairs for f in p}
     assert misplaced.detect(graph(pairs), module) == []
+
+
+def test_the_text_report_shortens_a_long_cut() -> None:
+    """A hook message goes to the model: a cut of 19 dependencies would bury the line that matters."""
+    parts = "; ".join(f"m{i} -> m{i + 1} (1 imports, e.g. m{i}/a.ts -> m{i + 1}/b.ts)" for i in range(12))
+    finding = Finding("cycle", ("src/m0", "src/m1"), 1.0, "p", {"cut": parts, "cut_imports": 12}, Kind.RULE)
+    report = Report("r", HistorySummary(0, 0, 0, 0, False), StructureSummary(2, 2, 2), (finding,), ())
+    lines = text.render(report, [finding], 10, brief=True).splitlines()
+    assert "          m7 -> m8 (1 imports, e.g. m7/a.ts -> m8/b.ts)" in lines
+    assert "          m8 -> m9 (1 imports, e.g. m8/a.ts -> m9/b.ts)" not in lines
+    assert lines[-1] == "          … 4 more in --json"

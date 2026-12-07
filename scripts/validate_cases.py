@@ -3,7 +3,8 @@
 Every group under docs/validation/cases/ is copied into a temporary git repository, analysed with its own
 seamline.toml, and each labelled case is compared with the findings: a real case that is reported is a true
 positive, a false case that is reported a false positive, and so on. Prints a table per detector and the
-findings no case covers, so noise outside the labels stays visible.
+findings no case covers, so noise outside the labels stays visible. A cycle case may name the cut it expects; a
+wrong cut ends the run with exit 1.
 
     uv run python scripts/validate_cases.py            # table
     uv run python scripts/validate_cases.py --json     # one JSON object
@@ -113,9 +114,10 @@ def main() -> int:
             results += group_results
             unlabelled += group_unlabelled
     rows = table(results)
+    wrong_cut = any(case.get("cut_ok") is False for case in results)  # a cut is a claim: wrong fails the run
     if args.json:
         print(json.dumps({"detectors": rows, "cases": results, "unlabelled": unlabelled}, indent=1))
-        return 0
+        return 1 if wrong_cut else 0
     print(f"{'detector':38} {'tp':>3} {'fp':>3} {'fn':>3} {'tn':>3} {'dup':>4} {'precision':>9} {'recall':>6}")
     for detector, r in rows.items():
         counts = " ".join(f"{int(r[k]):>3}" for k in ("tp", "fp", "fn", "tn"))
@@ -130,7 +132,7 @@ def main() -> int:
     if unlabelled:
         print("findings no case covers:")
         print("\n".join(f"  {line}" for line in unlabelled))
-    return 0
+    return 1 if wrong_cut else 0
 
 
 if __name__ == "__main__":
