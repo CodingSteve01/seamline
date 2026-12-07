@@ -105,6 +105,13 @@ def test_csharp_edges_by_visible_namespaces_only() -> None:
 def test_module_by_glob_or_depth() -> None:
     assert module_of("src/features/orders/ui/Page.vue", ("src/features/*",), 1) == "src/features/orders"
     assert module_of("lib/util/x.ts", ("src/features/*",), 1) == "lib"
+
+
+def test_a_regex_module_joins_the_layer_projects_of_one_domain() -> None:
+    domains = (r"re:^Shop\.Domain\.[A-Za-z]+", "Shop.*")
+    assert module_of("Shop.Domain.Orders.Application/Handlers/Place.cs", domains, 1) == "Shop.Domain.Orders"
+    assert module_of("Shop.Domain.Orders/Order.cs", domains, 1) == "Shop.Domain.Orders"
+    assert module_of("Shop.Web/Program.cs", domains, 1) == "Shop.Web"
     assert module_of("x.ts", (), 2) == "."
     vue = "Web/vue/src/domain/Sales/Orders/Page.vue"
     assert module_of(vue, ("Web/vue/src/domain/*/*", "Shop.*"), 1) == "Web/vue/src/domain/Sales/Orders"
