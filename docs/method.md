@@ -83,8 +83,11 @@ An edge A -> B means A cannot be understood without B. Only exact resolution, no
 Every edge records whether it is **verified**. Imports, Nuxt's maps, Kotlin names (properties are camelCase by
 convention, so a PascalCase name is a type, an object or a composable), C# fully qualified names and aliases are. A
 C# name is verified where it stands in a type position: a declaration (`Order order`), `new`, a generic argument, a
-cast, `is`/`as`, `typeof`, a base list or an attribute. A C# name seen only as `Name.Member` is **inferred**: in C#
-properties are PascalCase too, so `Status.Open` may be the enum or a property called Status. On a solution with
+cast, `is`/`as`, `typeof`, a base list or an attribute, and only if exactly one visible namespace declares it. A
+C# name seen only as `Name.Member` is **inferred**: in C# properties are PascalCase too, so `Status.Open` may be the
+enum or a property called Status. So is a name that two visible namespaces declare (`Order` in `Shop.Orders` and in
+`Shop.Legacy`): which one the file means follows the compiler's lookup rules, which seamline does not apply. Several
+files in one namespace are one partial type and stay verified. On a solution with
 14,000 C# files 17 % of the C# edges are inferred, mostly static calls such as `Error.Validation(…)`.
 
 Files are grouped into modules by the first matching `modules` pattern (its shortest matching prefix), else by the
