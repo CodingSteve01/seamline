@@ -129,7 +129,10 @@ def test_claude_hook_blocks_with_the_findings_of_the_edited_file(
     edited = str(nuxt.root / "app/composables/useCache.ts")
     hook_input(monkeypatch, json.dumps({"tool_name": "Edit", "tool_input": {"file_path": edited}}))
     assert main(["--repo", nuxt.path, "--claude-hook"]) == 2
-    assert "module-scope-state" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "module-scope-state" in err
+    assert "commits read" not in err, "the model needs the finding, not the run statistics"
+    assert "Factor 0..1" not in err
 
 
 @needs_ast_grep
