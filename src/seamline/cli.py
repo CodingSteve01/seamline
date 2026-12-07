@@ -1,0 +1,112 @@
+"""Command line: parse arguments, collect facts, analyse, render, set the exit code. No rules live here."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from seamline import __version__
+from seamline.adapters import baseline_file, config_file, git, history, project, rules, sources
+from seamline.domain.analysis import Inputs, analyse
+from seamline.domain.baseline import new_or_worse, snapshot
+from seamline.domain.history import HistoryFacts, aggregate
+from seamline.domain.model import Finding, Kind, Report
+from seamline.domain.paths import PathPolicy
+from seamline.domain.renames import follow_renames
+from seamline.domain.settings import ALL_DETECTORS, Settings
+from seamline.render import json_report, sarif, text
+
+HISTORY_DETECTORS = {"god-file", "co-change"}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="seamline", description="Architecture smells from git history and code.")
+    parser.add_argument("--version", action="version", version=f"seamline {__version__}")
+    parser.add_argument("--repo", default=".")
+    parser.add_argument("--config", help="default: <repo>/seamline.toml if it exists")
+    what = parser.add_argument_group("what to judge")
+    what.add_argument("--detectors", help=f"comma-separated subset of {','.join(ALL_DETECTORS)}")
+    what.add_argument("--since", help="history window, any date git understands (default: 2 years ago)")
+    what.add_argument("--min-similarity", type=float, help="Jaccard similarity from which files are clones")
+    scope = parser.add_argument_group("only what a change touches").add_mutually_exclusive_group()
+    scope.add_argument("--changed-since", metavar="REF", help="files that differ from the merge base with REF")
+    scope.add_argument("--staged", action="store_true", help="files staged for commit (pre-commit hook)")
+    scope.add_argument("--files", nargs="+", metavar="FILE", help="these files (editor or agent hook)")
+    gate = parser.add_argument_group("gate")
+    gate.add_argument("--baseline", metavar="FILE", help="report only findings that are new or worse than FILE")
+    gate.add_argument("--update-baseline", action="store_true", help="write all current findings to --baseline")
+    gate.add_argument("--fail-on", choices=("none", "rule", "any"), help="exit 1 when such a finding is reported "
+                      "(default: any with --baseline, otherwise none)")  # fmt: skip
+    out = parser.add_argument_group("output")
+    out.add_argument("--format", choices=("text", "json", "sarif"), default="text")
+    out.add_argument("--json", action="store_const", const="json", dest="format", help="same as --format json")
+    out.add_argument("--top", type=int, help="findings per smell in the text report (default: 15)")
+    return parser
+
+
+def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
+    """Collect what the enabled detectors need, then analyse. `only` limits syntax rules to these files."""
+    policy = PathPolicy(settings.ignore, settings.legacy)
+    on = set(settings.detectors)
+    facts = HistoryFacts()
+    if on & HISTORY_DETECTORS or "clone" in on or "hub" in on:
+        commits = follow_renames(history.load(repo), git.cutoff(repo, settings.since))
+        facts = aggregate(commits, policy, settings.area_depth, settings.max_changeset)
+    files = sources.load(repo, policy)
+    matches = []
+    if "rules" in on and (settings.packs or settings.rules_dir):
+        targets = [f.path for f in files if only is None or f.path in only]
+        matches = rules.run(repo, targets, settings.packs, settings.rules_dir)
+    maps = project.load(repo, settings.tsconfig, settings.aliases, settings.nuxt_dir)
+    return analyse(Inputs(str(Path(repo).resolve()), facts, files, matches, maps), settings, policy)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    overrides = {
+        "since": args.since, "top": args.top, "min_similarity": args.min_similarity,
+        "detectors": args.detectors.split(",") if args.detectors else None,
+    }  # fmt: skip
+    try:
+        settings = config_file.load(args.repo, args.config, overrides)
+        only = _scope(args)
+        report = run(args.repo, settings, only)
+    except (config_file.ConfigError, git.GitError, rules.RulesError) as error:
+        print(f"seamline: {error}", file=sys.stderr)
+        return 2
+    findings = [f for f in report.findings if only is None or set(f.files) & only]
+    if args.baseline and args.update_baseline:
+        baseline_file.write(args.baseline, snapshot(findings))
+    elif args.baseline:
+        findings = new_or_worse(findings, baseline_file.read(args.baseline))
+    print(_render(args.format, report, findings, settings.top))
+    return (
+        1 if _fails(args.fail_on or ("any" if args.baseline and not args.update_baseline else "none"), findings) else 0
+    )
+
+
+def _scope(args: argparse.Namespace) -> set[str] | None:
+    if args.files:
+        root = Path(args.repo).resolve()
+        return {str(Path(f).resolve().relative_to(root)) if Path(f).is_absolute() else f for f in args.files}
+    if args.staged or args.changed_since:
+        return git.changed_files(args.repo, args.changed_since, args.staged)
+    return None
+
+
+def _render(format_: str, report: Report, findings: list[Finding], top: int) -> str:
+    if format_ == "json":
+        return json_report.render(report, findings)
+    if format_ == "sarif":
+        return sarif.render(report, findings)
+    return text.render(report, findings, top)
+
+
+def _fails(fail_on: str, findings: list[Finding]) -> bool:
+    if fail_on == "any":
+        return bool(findings)
+    if fail_on == "rule":
+        return any(f.kind is Kind.RULE and not f.legacy for f in findings)
+    return False

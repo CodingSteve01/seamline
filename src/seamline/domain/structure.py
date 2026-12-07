@@ -1,0 +1,244 @@
+"""The dependency graph between files, resolved exactly where the language allows it.
+
+- TypeScript, JavaScript, Vue: import specifiers, relative or through configured aliases, resolved against the
+  tracked files with the usual extension and index rules; Nuxt auto-imports through the name -> file maps Nuxt
+  generates itself (`.nuxt/components.d.ts`, `.nuxt/imports.d.ts`).
+- Kotlin: explicit imports by fully qualified name, and names used from the file's own package.
+- C#: type names used that are declared in a namespace the file can see (its own and enclosing namespaces, its
+  usings, global usings).
+
+External packages are never edges. Only production files take part.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import posixpath
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+
+from seamline.domain.symbols import Symbols
+
+TS_EXTENSIONS = ("", ".ts", ".tsx", ".js", ".mjs", ".jsx", ".vue", "/index.ts", "/index.js", "/index.vue")
+
+
+@dataclass
+class Graph:
+    edges: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))  # file -> files it depends on
+
+    def add(self, source: str, target: str) -> None:
+        if source != target:
+            self.edges[source].add(target)
+
+    def incoming(self) -> dict[str, set[str]]:
+        result: dict[str, set[str]] = defaultdict(set)
+        for source, targets in self.edges.items():
+            for target in targets:
+                result[target].add(source)
+        return result
+
+    def edge_count(self) -> int:
+        return sum(len(t) for t in self.edges.values())
+
+
+@dataclass(frozen=True)
+class ProjectMaps:
+    """Name resolution a build tool already computed: aliases (prefix -> repository path) and Nuxt auto-imports."""
+
+    aliases: Mapping[str, str] = field(default_factory=dict)
+    components: Mapping[str, str] = field(default_factory=dict)  # tag name -> file; visible in .vue files only
+    auto_imports: Mapping[str, str] = field(default_factory=dict)  # global name -> file
+    auto_import_excludes: tuple[str, ...] = ()  # path prefixes that do not see auto_imports (e.g. Nuxt's server/)
+
+
+def build(symbols: Mapping[str, Symbols], maps: ProjectMaps) -> Graph:
+    graph = Graph()
+    files = set(symbols)
+    maps = replace(
+        maps,
+        components=_existing_targets(maps.components, files),
+        auto_imports=_existing_targets(maps.auto_imports, files),
+    )
+    _typescript_edges(graph, symbols, files, maps)
+    _kotlin_edges(graph, symbols)
+    _csharp_edges(graph, symbols)
+    return graph
+
+
+# ------------------------------------------------------------------------------------------------------ TypeScript
+
+
+def resolve_specifier(source: str, specifier: str, files: set[str], aliases: Mapping[str, str]) -> str | None:
+    if specifier.startswith("."):
+        base = posixpath.normpath(posixpath.join(posixpath.dirname(source), specifier))
+    else:
+        prefix = max((p for p in aliases if specifier.startswith(p)), key=len, default=None)
+        if prefix is None:
+            return None  # a package
+        base = posixpath.normpath(aliases[prefix] + specifier[len(prefix) :])
+    for extension in TS_EXTENSIONS:
+        if base + extension in files:
+            return base + extension
+    stem = base.rsplit(".", 1)[0]
+    for extension in (".ts", ".tsx"):  # `import "./x.js"` written for ESM, file is x.ts
+        if stem + extension in files:
+            return stem + extension
+    return None
+
+
+def _existing_targets(names: Mapping[str, str], files: set[str]) -> dict[str, str]:
+    resolved = {
+        name: next((base + e for e in TS_EXTENSIONS if base + e in files), None) for name, base in names.items()
+    }
+    return {name: target for name, target in resolved.items() if target}
+
+
+def _typescript_edges(graph: Graph, symbols: Mapping[str, Symbols], files: set[str], maps: ProjectMaps) -> None:
+    script = (".ts", ".tsx", ".js", ".mjs", ".jsx", ".vue")
+    for source, s in symbols.items():
+        if not source.endswith(script):
+            continue
+        for specifier in s.imports:
+            target = resolve_specifier(source, specifier, files, maps.aliases)
+            if target:
+                graph.add(source, target)
+        if source.endswith(".vue"):
+            for name in s.idents & maps.components.keys():
+                graph.add(source, maps.components[name])
+        if not source.startswith(maps.auto_import_excludes):
+            for name in s.idents & maps.auto_imports.keys():
+                graph.add(source, maps.auto_imports[name])
+
+
+# ---------------------------------------------------------------------------------------------------------- Kotlin
+
+
+def _kotlin_edges(graph: Graph, symbols: Mapping[str, Symbols]) -> None:
+    kotlin = {p: s for p, s in symbols.items() if p.endswith((".kt", ".kts"))}
+    by_fqn: dict[str, set[str]] = defaultdict(set)
+    by_package: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for path, s in kotlin.items():
+        for name in s.declares:
+            by_fqn[f"{s.namespace}.{name}" if s.namespace else name].add(path)
+            by_package[s.namespace][name].add(path)
+    for source, s in kotlin.items():
+        targets: set[str] = set()
+        for imported in s.imports:
+            if imported.endswith(".*"):
+                targets |= _used(s.idents, by_package.get(imported[:-2], {}))
+            else:
+                targets |= by_fqn.get(imported, set())
+        targets |= _used(s.idents, by_package.get(s.namespace, {}))
+        for target in targets:
+            graph.add(source, target)
+
+
+def _used(idents: frozenset[str], declared: Mapping[str, set[str]]) -> set[str]:
+    """Files that declare a name this file uses."""
+    return {target for name in idents & declared.keys() for target in declared[name]}
+
+
+# -------------------------------------------------------------------------------------------------------------- C#
+
+
+def _csharp_edges(graph: Graph, symbols: Mapping[str, Symbols]) -> None:
+    csharp = {p: s for p, s in symbols.items() if p.endswith(".cs")}
+    types: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))  # namespace -> name -> files
+    global_usings: set[str] = set()
+    for path, s in csharp.items():
+        global_usings.update(s.global_imports)
+        for name in s.declares:
+            types[s.namespace][name].add(path)
+    for source, s in csharp.items():
+        targets: set[str] = set()
+        for namespace in _visible(s, global_usings):
+            targets |= _used(s.idents, types.get(namespace, {}))
+        for target in targets:
+            graph.add(source, target)
+
+
+def _visible(s: Symbols, global_usings: Iterable[str]) -> set[str]:
+    parts = s.namespace.split(".") if s.namespace else []
+    enclosing = {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
+    return enclosing | set(s.imports) | set(global_usings)
+
+
+# ---------------------------------------------------------------------------------------------------------- modules
+
+
+def module_of(path: str, patterns: tuple[str, ...], depth: int) -> str:
+    """The shortest directory prefix matching the first pattern that matches at all (patterns are in priority
+    order); otherwise the first `depth` directories."""
+    directories = path.split("/")[:-1]
+    prefixes = ["/".join(directories[:length]) for length in range(1, len(directories) + 1)]
+    for pattern in patterns:
+        match = next((p for p in prefixes if fnmatch.fnmatchcase(p, pattern)), None)
+        if match:
+            return match
+    return "/".join(directories[:depth]) or "."
+
+
+def module_edges(graph: Graph, module: Mapping[str, str]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """(module A, module B) -> the file edges behind it, for every A != B."""
+    result: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+    for source, targets in graph.edges.items():
+        for target in targets:
+            a, b = module[source], module[target]
+            if a != b:
+                result[(a, b)].append((source, target))
+    return result
+
+
+def strongly_connected(nodes: Iterable[str], edges: Mapping[str, Iterable[str]]) -> list[list[str]]:
+    """Tarjan's algorithm, iterative (deep graphs must not hit the recursion limit). Components of size > 1."""
+    state = _Tarjan(edges)
+    for start in sorted(nodes):
+        if start not in state.index:
+            state.visit(start)
+    return sorted(state.components, key=lambda c: (-len(c), c[0]))
+
+
+class _Tarjan:
+    def __init__(self, edges: Mapping[str, Iterable[str]]) -> None:
+        self.edges = edges
+        self.index: dict[str, int] = {}
+        self.low: dict[str, int] = {}
+        self.stack: list[str] = []
+        self.on_stack: set[str] = set()
+        self.components: list[list[str]] = []
+
+    def _enter(self, node: str) -> tuple[str, Iterator[str]]:
+        self.index[node] = self.low[node] = len(self.index)
+        self.stack.append(node)
+        self.on_stack.add(node)
+        return node, iter(sorted(self.edges.get(node, ())))
+
+    def visit(self, start: str) -> None:
+        work = [self._enter(start)]
+        while work:
+            node, children = work[-1]
+            child = next(children, None)
+            if child is None:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    self.low[parent] = min(self.low[parent], self.low[node])
+                self._close(node)
+            elif child not in self.index:
+                work.append(self._enter(child))
+            elif child in self.on_stack:
+                self.low[node] = min(self.low[node], self.index[child])
+
+    def _close(self, node: str) -> None:
+        if self.low[node] != self.index[node]:
+            return
+        component = []
+        while True:
+            member = self.stack.pop()
+            self.on_stack.discard(member)
+            component.append(member)
+            if member == node:
+                break
+        if len(component) > 1:
+            self.components.append(sorted(component))

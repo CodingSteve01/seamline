@@ -1,14 +1,19 @@
 [project]
-name = "starter"
+name = "seamline"
 version = "0.1.0"
-description = "Starter: a Python project with a quality gate, layer contracts and a ratchet."
+description = "Find where your components are cut wrong: architecture smells from git history and source code, with statistics you can check."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-starter = "starter.cli:main"
+seamline = "seamline.cli:main"
+
+[project.optional-dependencies]
+rules = [
+    "ast-grep-cli>=0.51.3",
+]
 
 [dependency-groups]
 dev = [
@@ -19,7 +24,12 @@ dev = [
   "import-linter>=2.1",
   "lizard>=1.17",
   "vulture>=2.14",
+  "ast-grep-cli>=0.51.3",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/seamline"]
+artifacts = ["src/seamline/packs/**/*.yml"]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -51,7 +61,7 @@ max-statements = 50
 max-nested-blocks = 3
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S603", "S607", "PLR2004"]
+"tests/**" = ["S101", "S603", "S607", "PLR2004", "E501"]  # test data reads better on one line
 "src/*/cli.py" = ["T20"]
 "scripts/**" = ["T20", "S603", "S607"]
 
@@ -68,7 +78,7 @@ testpaths = ["tests"]
 addopts = "-q --strict-markers --import-mode=importlib"
 
 [tool.coverage.run]
-source = ["starter"]
+source = ["seamline"]
 branch = true
 
 [tool.coverage.report]
@@ -80,22 +90,35 @@ exclude_also = ["if __name__ == .__main__.:"]
 # ----------------------------------------------------------------------------------------------- architecture rules
 # Layers, outer to inner: a module may import only from layers below it. Proven in tests/architecture.
 [tool.importlinter]
-root_package = "starter"
+root_package = "seamline"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli -> adapters -> domain"
+name = "Layers: cli -> render | adapters -> domain"
 type = "layers"
-layers = ["starter.cli", "starter.adapters", "starter.domain"]
+layers = ["seamline.cli", "seamline.render | seamline.adapters", "seamline.domain"]
 
 [[tool.importlinter.contracts]]
 id = "pure-domain"
 name = "The domain does no I/O"
 type = "forbidden"
-source_modules = ["starter.domain"]
-forbidden_modules = ["subprocess", "socket", "sqlite3", "urllib", "http", "shutil"]
+source_modules = ["seamline.domain"]
+forbidden_modules = ["subprocess", "socket", "sqlite3", "urllib", "http", "shutil", "os", "pathlib", "tomllib"]
 
+[[tool.importlinter.contracts]]
+id = "independent-detectors"
+name = "Detectors do not know each other"
+type = "independence"
+modules = [
+  "seamline.domain.detectors.god_file",
+  "seamline.domain.detectors.co_change",
+  "seamline.domain.detectors.clones",
+  "seamline.domain.detectors.cycles",
+  "seamline.domain.detectors.hubs",
+  "seamline.domain.detectors.misplaced",
+  "seamline.domain.detectors.rules",
+]
 # ---------------------------------------------------------------------------------------------------------- deadcode
 [tool.vulture]
 paths = ["src", "tests", "scripts"]

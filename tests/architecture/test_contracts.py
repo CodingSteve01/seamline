@@ -44,14 +44,17 @@ def test_all_contracts_hold() -> None:
 @pytest.mark.parametrize(
     ("module", "line", "contract"),
     [
-        ("domain/words.py", f"import {PACKAGE.name}.cli", "Layers"),
-        ("domain/words.py", f"import {PACKAGE.name}.adapters.files", "Layers"),
-        ("adapters/files.py", f"import {PACKAGE.name}.cli", "Layers"),
-        ("domain/words.py", "import subprocess", "The domain does no I/O"),
+        ("domain/model.py", f"import {PACKAGE.name}.cli", "Layers"),
+        ("domain/stats.py", f"import {PACKAGE.name}.adapters.git", "Layers"),
+        ("adapters/cache.py", f"import {PACKAGE.name}.render.text", "Layers"),
+        ("render/text.py", f"import {PACKAGE.name}.adapters.git", "Layers"),
+        ("domain/stats.py", "import subprocess", "The domain does no I/O"),
+        ("domain/paths.py", "from pathlib import Path", "The domain does no I/O"),
+        ("domain/detectors/clones.py", f"import {PACKAGE.name}.domain.detectors.co_change", "Detectors do not know"),
     ],
 )
 def test_a_violation_is_reported(tmp_path: Path, module: str, line: str, contract: str) -> None:
     result = lint_imports(copy_with(tmp_path, module, line))
     assert result.returncode == 1
-    assert f"{contract}" in result.stdout
+    assert contract in result.stdout
     assert "BROKEN" in result.stdout

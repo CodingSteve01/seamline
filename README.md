@@ -1,41 +1,151 @@
-# Starter
+# seamline
 
-A Python 3.11+ project template: [uv](https://docs.astral.sh/uv/), strict typing, layer contracts that are proven by
-tests, and one quality gate that runs the same way on your machine, in git hooks and in CI.
+**Find where your components are cut wrong.** seamline reads a repository's git history and source code and reports
+the places where the cut between components is too coarse, too fine, or copied: with a factor, the numbers behind
+it, and a statistic you can check.
 
-## Use the template
+```
+$ seamline --repo ../shop
+Many reasons to change in one file (too coarse)
+  0.94  src/orders/OrdersPage.vue
+        1420 lines, 41 changes, changes with ~38.2 areas, 17 tickets
 
-```bash
-gh repo create <owner>/<name> --private --template CodingSteve01/template-python --clone
-cd <name>
-bash scripts/init.sh MyProject        # renames the package "starter" to "my_project"
-uv sync                               # virtual environment and dev tools
-lefthook install                      # git hooks
-bash scripts/harden-repo.sh           # GitHub settings: merge strategy, security, rulesets
+Separate files that never change independently (too fine, moved is not separated)
+  0.84  6 files in src/components/inputs/  (up to 12x changed together, 97% similar code)
+        date/DateInput.vue
+        mail/MailInput.vue
+        …
+
+Copied code (one piece of knowledge, several owners)
+  0.91  2 files in ./  (140 shared fingerprints, 1x changed together)
+        Billing/Money.cs
+        Shop/Money.cs
 ```
 
-## Daily commands
+- **Language independent.** C#, TypeScript, Vue, Kotlin, Java, Python, Go, Rust: history is language agnostic, the
+  clone detector works on tokens, and the structure pillar reads TypeScript, Vue, Nuxt, Kotlin and C#.
+- **Deterministic.** The same commit gives the same findings. No model, no sampling, no network.
+- **Relative to your repository.** Factors are percentile ranks and confidence bounds within the repository, so there
+  are no magic thresholds to tune per code base.
+- **Fast on large repositories.** The parsed history and the token fingerprints are cached outside the repository;
+  only new commits and changed files are read again. A repository with 20,000 commits and 16,000 source files takes
+  about 40 seconds once, then 1.5 seconds.
+- **Ratchet.** With a baseline, only findings a change introduces or worsens are reported, so it can gate a pull
+  request in a code base that is far from clean.
+- **No dependencies.** Python 3.11+ and git; ast-grep only for the rule packs.
+
+## Install and run
 
 ```bash
-bash scripts/quality-gate.sh          # everything a branch must pass, against origin/main
-bash scripts/quality-gate.sh --json   # the same as one JSON object
-uv run pytest tests/unit              # a focused test run
-uv run starter README.md --top 5      # the example CLI
+uv tool install git+https://github.com/CodingSteve01/seamline   # or: pipx install git+https://…
+seamline --repo path/to/repo
+seamline --repo path/to/repo --json > findings.json
 ```
 
-## What is checked
+## The smells
 
-| Check | Tool | Rule |
+Three pillars, independent of each other. Where two agree, the finding says so; that is the strongest evidence.
+
+**History**: where change hurts.
+
+| Smell | Signal | Statistic |
 |---|---|---|
-| format | ruff format | no discussions about formatting |
-| lint | ruff | bugs, security (`S`), complexity 15, 7 arguments, 50 statements, 15 branches |
-| types | mypy `--strict` | every function typed, no implicit `Any` |
-| architecture | import-linter | layers `cli -> adapters -> domain`, domain without I/O |
-| code-quality | `scripts/check_code_quality.py` | file size, duplicates, test obligation, on the diff only |
-| deadcode | vulture | unused code |
-| test | pytest + coverage | branch coverage of at least 85 % |
-| commits | `scripts/check_commits.py` | Conventional Commits |
-| shell, workflows, security | bash -n, actionlint, semgrep | on changed files |
+| **God file**: many reasons to change in one file | size, effective number of areas the file changes with, number of changes | geometric mean of the three percentile ranks; from 0.8 |
+| **Co-change**: separate files that never change independently | how often each file changes only together with the other | Wilson lower bound (95 %) in both directions; from 0.5 |
+| **Clone**: copied code | shared token fingerprints, robust against renamed identifiers | Jaccard similarity of winnowed fingerprints; from 0.5 |
 
-Details and the reasons behind each limit: [docs/quality.md](docs/quality.md).
-Layers and where code goes: [docs/architecture.md](docs/architecture.md).
+**Structure**: the exact dependency graph. TypeScript and Vue imports with tsconfig paths and Nuxt auto-imports
+(read from `.nuxt/components.d.ts` and `imports.d.ts`), Kotlin imports and packages, C# types in visible namespaces.
+
+| Smell | Signal | Statistic |
+|---|---|---|
+| **Cycle**: modules that depend on each other | strongly connected modules | Tarjan; reports the cheapest cut (fewest imports) |
+| **Forbidden dependency**: your own layer rules | an edge matching a `[[forbid]]` rule | exact |
+| **Hub**: a file everything depends on and that depends on everything | fan-in and fan-out | geometric mean of percentile ranks; from 0.95, at least 8 links; ordered by changes |
+| **Misplaced**: a file that lives in one module but works for another | links in both directions with another module | Wilson lower bound of the share; from 0.5, own module at most 20 % |
+
+**Rules**: [ast-grep](https://ast-grep.github.io) packs for anti-patterns that cut components wrong, matched in
+Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[rules]'` brings ast-grep along.
+
+| Pack | Rules |
+|---|---|
+| `vue-nuxt` | component fetches data itself; state at module scope of a composable; business rule (status compare) in a component |
+| `vue` | component fetches data itself; business rule in a component |
+| `android` | screen (Fragment, Activity, Dialog, Adapter) writes through a repository, DAO or API; screen runs raw SQL |
+
+Own rules: any ast-grep rule directory via `rules_dir`.
+
+How every number is computed, and why: [docs/method.md](docs/method.md).
+
+## Configuration
+
+`seamline.toml` in the repository root; every key is optional, flags win over the file.
+
+```toml
+since = "2 years ago"     # history window, any date git understands
+top = 15                  # findings per smell
+detectors = ["god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules"]
+area_depth = 0            # directory levels that form an area for co-change (0 = a file's own directory)
+max_changeset = 40        # commits touching more code files are bulk changes and skipped
+min_similarity = 0.5      # Jaccard similarity from which two files are clones
+ignore = ["src/generated/*"]          # left out entirely
+legacy = ["legacy/*", "wwwroot/js/*"] # judged, reported apart
+
+# structure
+modules = ["app/features/*", "app/*", "server/*"]  # first matching pattern wins; otherwise module_depth
+module_depth = 2
+tsconfig = [".nuxt/tsconfig.json"]   # path aliases
+aliases = { "@/" = "src/" }          # extra aliases
+nuxt_dir = ".nuxt"                   # Nuxt auto-imports
+
+[[forbid]]
+from = "app/*"
+to = "server/*"
+reason = "The client must not import server code."
+
+# rules
+packs = ["vue-nuxt"]
+rules_dir = ".seamline/rules"
+```
+
+Tests (`test/`, `*.spec.ts`, `*Tests.cs`, `androidTest/`, `cypress/`, …), generated code (`*.g.cs`, `*.d.ts`,
+`Migrations/`, …) and dependencies (`node_modules/`, `bin/`, `obj/`, …) are never judged.
+
+## In CI, a git hook or an agent hook
+
+```bash
+seamline --baseline .seamline/baseline.json --update-baseline   # once: accept today's findings
+seamline --baseline .seamline/baseline.json                     # exit 1 on a new or clearly worse finding
+seamline --changed-since origin/main --format sarif > seamline.sarif   # pull request annotations
+seamline --staged --fail-on rule                                # pre-commit (lefthook, husky)
+seamline --files src/a.vue src/b.ts --fail-on rule              # editor or Claude Code hook after an edit
+```
+
+The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
+touch the given files. A finding's identity is its detector, files and, for rules, the matched code; never line
+numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse.
+`--fail-on rule` fails only on deterministic findings (rules, cycles, forbidden dependencies), not on statistics.
+
+lefthook:
+
+```yaml
+pre-commit:
+  commands:
+    seamline:
+      run: seamline --staged --fail-on rule
+```
+
+GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`.
+
+## Development
+
+```bash
+uv sync
+bash scripts/quality-gate.sh   # format, lint, types, layer contracts, size, dead code, tests with coverage
+```
+
+Architecture and rules: [CLAUDE.md](CLAUDE.md) and [docs/](docs/).
+
+## License
+
+MIT

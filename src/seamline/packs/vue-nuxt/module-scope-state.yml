@@ -1,0 +1,13 @@
+id: module-scope-state
+language: TypeScript
+severity: error
+message: Reactive state at module level is shared by every server-side request and every caller. Create it inside the composable, or use useState for state that is meant to be shared.
+files: ["**/composables/**"]
+rule:
+  any:
+    - pattern: const $X = ref($$$)
+    - pattern: const $X = shallowRef($$$)
+    - pattern: const $X = reactive($$$)
+    - pattern: let $X = ref($$$)
+  inside:
+    kind: program
