@@ -192,7 +192,10 @@ cycle (the fact). The model cannot tell what it has to fix.
 
 ## Recommendations
 
-Not implemented; ordered by noise removed per effort.
+Ordered by noise removed per effort. Items 1 to 5 are done in 0.2.0 (see [CHANGELOG.md](../CHANGELOG.md)), except the
+second half of 5; the rest is backlog.
+
+### Done in 0.2.0
 
 1. **Resolve nested C# types to their own file first.** A name declared inside another type (`Codes` inside
    `XErrors`) should resolve to the declaring file's own nested type when used there, and otherwise only through
@@ -208,8 +211,14 @@ Not implemented; ordered by noise removed per effort.
    own heading, and the signals after them as context, or leave the signals out of the blocking message.
 5. **Pick a cut that cuts.** For a cycle, report the smallest set of module edges whose removal breaks the
    component (a feedback arc set, greedy is enough), not the single lightest edge; prefer edges that a `[[forbid]]`
-   rule names. Say when the component is too large to act on (for example more than 5 modules or 100 imports) and
-   show its smallest inner cycle instead.
+   rule names. Done in #16. Backlog: say when the component is too large to act on (for example more than 5
+   modules or 100 imports) and show its smallest inner cycle instead.
+
+### Backlog: prioritise by benefit
+
+Not implemented. Take an item up when a repository that uses seamline shows the noise it removes; the numbers are
+the order measured here, not a plan.
+
 6. **Follow renames in finding identity.** Map paths through the renames seamline already reads, so a moved file
    keeps its clone, god-file and hub identity against a baseline.
 7. **Weight co-change pairs by commit size.** Pairs from a 20-file commit count as much as pairs from a 2-file
