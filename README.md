@@ -37,7 +37,7 @@ Copied code (one piece of knowledge, several owners)
 ## Install and run
 
 ```bash
-uv tool install git+https://github.com/CodingSteve01/seamline   # or: pipx install git+https://…
+uv tool install 'seamline[rules] @ git+https://github.com/CodingSteve01/seamline'   # [rules] brings ast-grep
 seamline --repo path/to/repo
 seamline --repo path/to/repo --json > findings.json
 ```
@@ -118,7 +118,7 @@ seamline --baseline .seamline/baseline.json --update-baseline   # once: accept t
 seamline --baseline .seamline/baseline.json                     # exit 1 on a new or clearly worse finding
 seamline --changed-since origin/main --format sarif > seamline.sarif   # pull request annotations
 seamline --staged --fail-on rule                                # pre-commit (lefthook, husky)
-seamline --files src/a.vue src/b.ts --fail-on rule              # editor or Claude Code hook after an edit
+seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook after an edit
 ```
 
 The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
@@ -136,6 +136,41 @@ pre-commit:
 ```
 
 GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`.
+
+### Claude Code
+
+`--claude-hook` reads the PostToolUse input on stdin, judges the file Claude just wrote with the deterministic
+detectors (rules, cycles, forbidden dependencies) and, when that file adds a finding, prints it to stderr and exits
+with 2. Claude Code shows that text to the model, which then fixes the code or explains why not. With a baseline only
+new findings count, so old debt does not nag on every edit. If seamline is missing, fails or the file is not code,
+the hook stays silent: it never blocks work for its own sake. About 1.5 seconds on a repository with 16,000 files.
+
+`.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v seamline >/dev/null || exit 0; seamline --repo \"$CLAUDE_PROJECT_DIR\" --claude-hook --baseline \"$CLAUDE_PROJECT_DIR/.seamline/baseline.json\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Accept today's findings once, with the same detectors:
+
+```bash
+seamline --detectors rules,cycle,forbidden-dependency --baseline .seamline/baseline.json --update-baseline
+```
 
 ## Development
 

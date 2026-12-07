@@ -59,3 +59,28 @@ def test_sources_are_read_again_only_when_their_content_changed(small: Repo, mon
     monkeypatch.setattr(sources, "_read", counting_read)
     assert {s.path: s.lines for s in sources.load(small.path, policy)} == {"a.ts": 2, "b.ts": 2}
     assert read == ["b.ts"]
+
+
+def test_unsaved_edits_and_new_files_are_seen_as_they_are_on_disk(repo: Repo) -> None:
+    """An editor or agent hook runs before anything is staged: the working tree is the truth, not the index."""
+    repo.write("app/a.ts", "export const a = 1\n")
+    repo.commit("init")
+    policy = PathPolicy()
+    sources.load(repo.path, policy)  # warm the cache with the committed content
+    repo.write("app/a.ts", "import { b } from './b'\nexport const a = b\n")
+    repo.write("app/b.ts", "export const b = 2\n")
+    first = {f.path: f for f in sources.load(repo.path, policy)}
+    assert set(first) == {"app/a.ts", "app/b.ts"}
+    assert first["app/a.ts"].symbols.imports == ("./b",)
+    repo.write("app/a.ts", "export const a = 1\n")  # undo: the cached committed content is valid again
+    assert sources.load(repo.path, policy)[0].symbols.imports == ()
+
+
+def test_a_dirty_submodule_is_not_a_source_file(repo: Repo, tmp_path: Path) -> None:
+    other = Repo(tmp_path / "other")
+    other.commit("init", "x.ts")
+    repo.commit("init", "a.ts")
+    repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other.path, "contracts")
+    repo.git("commit", "-q", "-m", "add submodule")
+    (repo.root / "contracts" / "x.ts").write_text("changed\n", encoding="utf-8")
+    assert [f.path for f in sources.load(repo.path, PathPolicy())] == ["a.ts"]

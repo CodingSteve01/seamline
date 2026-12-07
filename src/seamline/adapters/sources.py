@@ -21,10 +21,10 @@ CACHE_VERSION = 2  # raise when a cached row would no longer match what the code
 
 
 def load(repo: str, policy: PathPolicy) -> list[SourceFile]:
-    """Every tracked production file that exists in the working tree. Only changed contents are read again."""
+    """Every production file in the working tree (tracked or new, not ignored). Only changed contents are read again."""
     path = cache_dir(repo) / f"sources-v{CACHE_VERSION}.jsonl"
     cached = {row["key"]: row for row in read_lines(path)}
-    blobs = {p: b for p, b in git.tracked_blobs(repo).items() if policy.is_production(p)}
+    blobs = {p: b for p, b in git.worktree_blobs(repo).items() if policy.is_production(p)}
     rows: dict[str, dict[str, Any]] = {}
     files: list[SourceFile] = []
     for relative, blob in sorted(blobs.items()):

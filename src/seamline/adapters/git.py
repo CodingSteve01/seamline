@@ -13,9 +13,10 @@ class GitError(RuntimeError):
     pass
 
 
-def git(repo: str, *args: str) -> str:
+def git(repo: str, *args: str, stdin: str | None = None) -> str:
     # Fixed argument list, no shell: the arguments come from this module, never from a string a user typed.
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    command = ["git", "-C", repo, *args]
+    result = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False)  # noqa: S603
     if result.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
@@ -70,6 +71,22 @@ def tracked_blobs(repo: str) -> dict[str, str]:
         if "\t" in line:
             meta, path = line.split("\t", 1)
             blobs[path] = meta.split()[1]
+    return blobs
+
+
+def worktree_blobs(repo: str) -> dict[str, str]:
+    """Path -> blob id of the content on disk: tracked files, with unstaged edits hashed again, and untracked files
+    that are not ignored. Hooks run before anything is staged, so the working tree is what counts."""
+    blobs = tracked_blobs(repo)
+    edited = git(repo, "diff", "--name-only", "-z", "--diff-filter=d", "--ignore-submodules=all").split("\0")
+    untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    missing = git(repo, "ls-files", "--deleted", "-z").split("\0")
+    for path in missing:
+        blobs.pop(path, None)
+    paths = [p for p in dict.fromkeys(edited + untracked) if p]
+    if paths:
+        hashed = git(repo, "hash-object", "--stdin-paths", stdin="\n".join(paths)).split()
+        blobs.update(zip(paths, hashed, strict=True))
     return blobs
 
 
