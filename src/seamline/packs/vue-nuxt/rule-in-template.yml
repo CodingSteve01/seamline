@@ -9,6 +9,26 @@ rule:
     - pattern: $A.status !== $LIT
     - pattern: $A.state === $LIT
     - pattern: $A.role === $LIT
+  not:  # display order and display values are not rules: a sort comparator, a ternary that yields a literal
+    any:
+      - inside:
+          stopBy: end
+          kind: arguments
+          inside:
+            kind: call_expression
+            has:
+              field: function
+              regex: \.sort$
+      - inside:
+          kind: ternary_expression
+          has:
+            field: consequence
+            any:
+              - kind: number
+              - kind: string
+              - kind: unary_expression
+                has:
+                  kind: number
 constraints:
   LIT:
     kind: string
