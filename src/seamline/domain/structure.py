@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import posixpath
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -168,12 +169,21 @@ def _visible(s: Symbols, global_usings: Iterable[str]) -> set[str]:
 
 
 def module_of(path: str, patterns: tuple[str, ...], depth: int) -> str:
-    """The shortest directory prefix matching the first pattern that matches at all (patterns are in priority
-    order); otherwise the first `depth` directories."""
+    """The module of the first pattern that matches at all (patterns are in priority order); otherwise the first
+    `depth` directories.
+
+    A glob pattern names the shortest directory prefix it matches. A `re:` pattern names the text its regular
+    expression matches at the start of the path, so it can join directories: `re:^Shop\\.Domain\\.[A-Za-z]+`
+    makes `Shop.Domain.Orders` and `Shop.Domain.Orders.Application` one module.
+    """
     directories = path.split("/")[:-1]
     prefixes = ["/".join(directories[:length]) for length in range(1, len(directories) + 1)]
     for pattern in patterns:
-        match = next((p for p in prefixes if fnmatch.fnmatchcase(p, pattern)), None)
+        if pattern.startswith("re:"):
+            found = re.match(pattern[3:], path)
+            match = found.group(0) if found else None
+        else:
+            match = next((p for p in prefixes if fnmatch.fnmatchcase(p, pattern)), None)
         if match:
             return match
     return "/".join(directories[:depth]) or "."

@@ -64,7 +64,10 @@ An edge A -> B means A cannot be understood without B. Only exact resolution, no
   and enclosing namespaces, its usings and the project's global usings.
 
 Files are grouped into modules by the first matching `modules` pattern (its shortest matching prefix), else by the
-first `module_depth` directories.
+first `module_depth` directories. A pattern starting with `re:` is a regular expression matched at the start of the
+path; the matched text is the module. It joins what directories split: in a solution with one project per layer,
+`re:^Shop\.Domain\.[A-Za-z]+` makes the domain, application and infrastructure projects of a domain one module, so a
+cycle between domains shows even though the project references themselves are acyclic.
 
 ## Cycle
 
