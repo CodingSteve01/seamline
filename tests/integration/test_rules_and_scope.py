@@ -36,6 +36,7 @@ CONFIG = 'packs = ["vue-nuxt"]\ndetectors = ["rules"]\n'
 def nuxt(repo: Repo) -> Repo:
     repo.write("app/components/RowList.vue", FETCHING_COMPONENT)
     repo.write("app/composables/useRows.ts", "export const useRows = () => $fetch('/api/rows')\n")
+    repo.write("app/composables/useCache.ts", "const cache = ref({})\nexport const useCache = () => cache\n")
     repo.write("seamline.toml", CONFIG)
     repo.commit("feat: rows")
     return repo
@@ -49,12 +50,15 @@ def test_fetch_inside_a_vue_component_is_found_on_its_original_line(nuxt: Repo) 
 
 
 @needs_ast_grep
-def test_rule_findings_fail_the_gate_and_are_sarif_errors(nuxt: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_error_rules_fail_the_gate_and_warning_rules_only_inform(
+    nuxt: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert main(["--repo", nuxt.path, "--format", "sarif", "--fail-on", "rule"]) == 1
     results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
-    assert [
+    assert sorted(
         (r["ruleId"], r["level"], r["locations"][0]["physicalLocation"]["region"]["startLine"]) for r in results
-    ] == [("rule:component-fetches-data", "error", 8)]
+    ) == [("rule:component-fetches-data", "warning", 8), ("rule:module-scope-state", "error", 1)]
+    assert main(["--repo", nuxt.path, "--files", "app/components/RowList.vue", "--fail-on", "rule"]) == 0
 
 
 @needs_ast_grep
@@ -122,10 +126,22 @@ def hook_input(monkeypatch: pytest.MonkeyPatch, payload: str) -> None:
 def test_claude_hook_blocks_with_the_findings_of_the_edited_file(
     nuxt: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    edited = str(nuxt.root / "app/components/RowList.vue")
+    edited = str(nuxt.root / "app/composables/useCache.ts")
     hook_input(monkeypatch, json.dumps({"tool_name": "Edit", "tool_input": {"file_path": edited}}))
     assert main(["--repo", nuxt.path, "--claude-hook"]) == 2
-    assert "component-fetches-data" in capsys.readouterr().err
+    assert "module-scope-state" in capsys.readouterr().err
+
+
+@needs_ast_grep
+def test_claude_hook_passes_a_signal_on_as_context_without_blocking(
+    nuxt: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    edited = str(nuxt.root / "app/components/RowList.vue")
+    hook_input(monkeypatch, json.dumps({"tool_name": "Write", "tool_input": {"file_path": edited}}))
+    assert main(["--repo", nuxt.path, "--claude-hook"]) == 0
+    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert output["hookEventName"] == "PostToolUse"
+    assert "component-fetches-data" in output["additionalContext"]
 
 
 @pytest.mark.parametrize("payload", ["", "not json", '{"tool_input": {}}', '{"tool_input": {"file_path": "/x/y.md"}}'])
@@ -170,3 +186,57 @@ def test_the_hook_names_the_import_that_closed_the_cycle(
     assert (
         "closed by the edited file: orders -> billing (orders/list.ts -> billing/price.ts)" in capsys.readouterr().err
     )
+
+
+ACTIVE_RECORD_DIALOG = """package app.times
+
+class BreakDialog {
+    fun confirm(pin: String) {
+        Action().apply { this.pin = pin }.save()
+        photoFile.delete()
+    }
+}
+"""
+
+
+@needs_ast_grep
+def test_a_screen_saving_a_model_itself_is_found_but_deleting_a_file_is_not(repo: Repo) -> None:
+    repo.write("app/times/BreakDialog.kt", ACTIVE_RECORD_DIALOG)
+    repo.commit("init")
+    matches = rules.run(repo.path, ["app/times/BreakDialog.kt"], ["android"])
+    assert [(m.rule, m.line) for m in matches] == [("ui-saves-model", 5)]
+
+
+def test_a_scoped_run_cannot_overwrite_the_baseline(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.commit("init", "a.ts")
+    baseline = str(repo.root / "baseline.json")
+    assert main(["--repo", repo.path, "--files", "a.ts", "--baseline", baseline, "--update-baseline"]) == 2
+    assert "whole repository" in capsys.readouterr().err
+    assert not Path(baseline).exists()
+
+
+def test_changed_files_with_spaces_in_their_names_are_scoped(repo: Repo) -> None:
+    repo.write("seamline.toml", 'detectors = ["cycle"]\nmodule_depth = 1\n')
+    repo.write("my orders/list.ts", "export const list = 1\n")
+    repo.write("billing/price.ts", "import { list } from '../my orders/list'\nexport const price = list\n")
+    repo.commit("init")
+    repo.write("my orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
+    repo.git("add", "-A")
+    assert main(["--repo", repo.path, "--staged", "--fail-on", "any"]) == 1
+
+
+def test_csharp_project_files_give_references_and_usings(repo: Repo) -> None:
+    repo.write("Directory.Build.props", '<Project><ItemGroup><Using Include="Shared.Kernel" /></ItemGroup></Project>')
+    repo.write(
+        "src/Web/Web.csproj",
+        '<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup>'
+        '<ProjectReference Include="..\\Domain\\Domain.csproj" />'
+        '<Using Include="Domain.Orders" /><Using Include="System.Math" Static="true" /><Using Include="X" Alias="Y" />'
+        "</ItemGroup></Project>",
+    )
+    repo.write("src/Domain/Domain.csproj", '<Project Sdk="Microsoft.NET.Sdk" />')
+    repo.commit("init")
+    projects = project.load(repo.path, [], {}, "").csharp_projects
+    assert projects["src/Web"].references == ("src/Domain",)
+    assert projects["src/Web"].usings == ("Domain.Orders", "Shared.Kernel")
+    assert projects["src/Domain"].usings == ("Shared.Kernel",)

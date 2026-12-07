@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from seamline.domain.tokens import COMMENT
+from seamline.domain.tokens import strip_comments
 
 TS_IMPORT = re.compile(
     r"""(?:^|[;\s])(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+\s+from\s+)?["']([^"'\n]+)["']"""
@@ -25,6 +25,9 @@ KOTLIN_DECLARATION = re.compile(
 )
 CS_NAMESPACE = re.compile(r"^\s*namespace\s+([\w.]+)", re.M)
 CS_USING = re.compile(r"^\s*(global\s+)?using\s+(?!static\b)(?!\w+\s*=)([\w.]+)\s*;", re.M)
+CS_ALIAS = re.compile(r"^\s*(?:global\s+)?using\s+\w+\s*=\s*([\w.]+)\s*;", re.M)
+CS_QUALIFIED = re.compile(r"(?<![\w.])([A-Z]\w*(?:\.[A-Za-z_]\w*)+)\b")  # Orders.Domain.Order; starts upper case
+CS_HEADER = re.compile(r"^\s*(?:global\s+)?(?:using|namespace)\b[^\n]*", re.M)
 CS_DECLARATION = re.compile(r"\b(?:class|interface|record|struct|enum)\s+(?:class\s+|struct\s+)?([A-Z]\w*)")
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w{2,}\b")
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
@@ -36,6 +39,7 @@ class Symbols:
     declares: tuple[str, ...] = ()  # top-level names this file defines
     imports: tuple[str, ...] = ()  # TS specifiers, Kotlin FQNs, C# namespaces
     global_imports: tuple[str, ...] = ()  # C# `global using`
+    qualified: tuple[str, ...] = ()  # C# dotted names (fully qualified uses, alias targets); resolved if one is a type
     idents: frozenset[str] = frozenset()  # identifiers the code uses (and component tags in Vue templates)
 
 
@@ -61,7 +65,7 @@ def _code_identifiers(code: str) -> frozenset[str]:
 
 
 def _typescript(text: str) -> Symbols:
-    code = COMMENT.sub(" ", text)
+    code = strip_comments(text)
     imports = tuple(dict.fromkeys(a or b for a, b in TS_IMPORT.findall(code)))
     return Symbols(imports=imports, idents=_code_identifiers(code))
 
@@ -76,7 +80,7 @@ def _vue(text: str) -> Symbols:
 
 
 def _kotlin(text: str) -> Symbols:
-    code = COMMENT.sub(" ", text)
+    code = strip_comments(text)
     package = KOTLIN_PACKAGE.search(code)
     return Symbols(
         namespace=package.group(1) if package else "",
@@ -87,7 +91,7 @@ def _kotlin(text: str) -> Symbols:
 
 
 def _csharp(text: str) -> Symbols:
-    code = COMMENT.sub(" ", text)
+    code = strip_comments(text)
     namespace = CS_NAMESPACE.search(code)
     usings = CS_USING.findall(code)
     return Symbols(
@@ -95,5 +99,8 @@ def _csharp(text: str) -> Symbols:
         declares=tuple(dict.fromkeys(CS_DECLARATION.findall(code))),
         imports=tuple(name for is_global, name in usings if not is_global),
         global_imports=tuple(name for is_global, name in usings if is_global),
+        qualified=tuple(
+            sorted(set(CS_ALIAS.findall(code)) | set(CS_QUALIFIED.findall(STRING.sub(" ", CS_HEADER.sub(" ", code)))))
+        ),
         idents=_code_identifiers(code),
     )

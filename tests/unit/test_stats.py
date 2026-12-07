@@ -1,7 +1,7 @@
 import pytest
 
 from seamline.domain.graph import connected_groups
-from seamline.domain.paths import is_test
+from seamline.domain.paths import PathPolicy, is_test
 from seamline.domain.stats import geometric_mean, jaccard, percentile_ranks, perplexity, wilson_lower
 
 
@@ -39,3 +39,11 @@ def test_pairs_sharing_a_file_form_one_group() -> None:
 )
 def test_test_paths_are_recognised(path: str) -> None:
     assert is_test(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["Data/Migrations/2024_Init.cs", "Data/CompiledModels/ShopContextModelBuilder.cs", "Data/ShopModelSnapshot.cs"],
+)
+def test_generated_entity_framework_code_is_not_judged(path: str) -> None:
+    assert not PathPolicy().is_code(path)

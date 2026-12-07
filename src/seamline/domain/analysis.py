@@ -64,6 +64,7 @@ def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
         commits_read=facts.commits_read,
         commits_used=facts.commits_used,
         commits_skipped_bulk=facts.commits_skipped_bulk,
+        commits_unpaired=facts.commits_unpaired,
         files_judged=sum(1 for f in lines if facts.revisions[f] >= god_file.MIN_REVISIONS),
         thin=facts.thin,
     )

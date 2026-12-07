@@ -44,6 +44,14 @@ class Graph:
 
 
 @dataclass(frozen=True)
+class CsProject:
+    """A .csproj, as far as name resolution needs it: its `<Using>` items and the project directories it references."""
+
+    usings: tuple[str, ...]
+    references: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ProjectMaps:
     """Name resolution a build tool already computed: aliases (prefix -> repository path) and Nuxt auto-imports."""
 
@@ -51,6 +59,7 @@ class ProjectMaps:
     components: Mapping[str, str] = field(default_factory=dict)  # tag name -> file; visible in .vue files only
     auto_imports: Mapping[str, str] = field(default_factory=dict)  # global name -> file
     auto_import_excludes: tuple[str, ...] = ()  # path prefixes that do not see auto_imports (e.g. Nuxt's server/)
+    csharp_projects: Mapping[str, CsProject] = field(default_factory=dict)  # project directory -> project
 
 
 def build(symbols: Mapping[str, Symbols], maps: ProjectMaps) -> Graph:
@@ -63,7 +72,7 @@ def build(symbols: Mapping[str, Symbols], maps: ProjectMaps) -> Graph:
     )
     _typescript_edges(graph, symbols, files, maps)
     _kotlin_edges(graph, symbols)
-    _csharp_edges(graph, symbols)
+    _csharp_edges(graph, symbols, maps.csharp_projects)
     return graph
 
 
@@ -143,20 +152,54 @@ def _used(idents: frozenset[str], declared: Mapping[str, set[str]]) -> set[str]:
 # -------------------------------------------------------------------------------------------------------------- C#
 
 
-def _csharp_edges(graph: Graph, symbols: Mapping[str, Symbols]) -> None:
+def _csharp_edges(graph: Graph, symbols: Mapping[str, Symbols], projects: Mapping[str, CsProject]) -> None:
+    """A type name resolves in the namespaces a file sees: its own and enclosing ones, its usings and the global
+    usings of its project. Fully qualified names and using aliases resolve directly. Without project files all global
+    usings count everywhere; with them, an edge the project references forbid is dropped, as the compiler would."""
     csharp = {p: s for p, s in symbols.items() if p.endswith(".cs")}
+    project = {path: _project_of(path, projects) for path in csharp}
     types: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))  # namespace -> name -> files
-    global_usings: set[str] = set()
+    global_usings: dict[str, set[str]] = defaultdict(set)  # project ("" without project files) -> namespaces
+    for directory, csproj in projects.items():
+        global_usings[directory].update(csproj.usings)
     for path, s in csharp.items():
-        global_usings.update(s.global_imports)
+        global_usings[project[path]].update(s.global_imports)
         for name in s.declares:
             types[s.namespace][name].add(path)
+    allowed = {directory: _references(directory, projects) for directory in projects}
     for source, s in csharp.items():
         targets: set[str] = set()
-        for namespace in _visible(s, global_usings):
-            targets |= _used(s.idents, types.get(namespace, {}))
+        idents = s.idents | {f"{name}Attribute" for name in s.idents}  # [Required] is RequiredAttribute
+        for namespace in _visible(s, global_usings[project[source]]):
+            targets |= _used(idents, types.get(namespace, {}))
+        for name in s.qualified:
+            namespace, _, short = name.rpartition(".")
+            targets |= types.get(namespace, {}).get(short, set())
         for target in targets:
-            graph.add(source, target)
+            if project[source] not in allowed or project[target] in allowed[project[source]]:
+                graph.add(source, target)
+
+
+def _project_of(path: str, projects: Mapping[str, CsProject]) -> str:
+    """The innermost project directory that contains the file, "" when there is none."""
+    directory = posixpath.dirname(path)
+    while directory:
+        if directory in projects:
+            return directory
+        directory = posixpath.dirname(directory)
+    return ""
+
+
+def _references(directory: str, projects: Mapping[str, CsProject]) -> set[str]:
+    """The project itself, what it references, and so on: what its code can see at compile time ("" too)."""
+    seen = {directory, ""}
+    stack = [directory]
+    while stack:
+        for reference in projects.get(stack.pop(), CsProject((), ())).references:
+            if reference not in seen:
+                seen.add(reference)
+                stack.append(reference)
+    return seen
 
 
 def _visible(s: Symbols, global_usings: Iterable[str]) -> set[str]:

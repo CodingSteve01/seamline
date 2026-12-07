@@ -46,3 +46,8 @@ def test_copies_are_one_finding_and_unrelated_code_none() -> None:
 def test_small_files_are_never_clones() -> None:
     tiny = fingerprints("export const a = 1")
     assert similar_pairs({"a.ts": tiny, "b.ts": tiny}, 0.5) == []
+
+
+def test_a_url_inside_a_string_is_a_string_not_a_comment() -> None:
+    assert tokens('const u = "http://x.y/z"; f(1) // done') == ["const", "u", "=", "$S", ";", "f", "(", "$N", ")"]
+    assert tokens("a /* b */ c\n  # note\nd") == ["a", "c", "d"]

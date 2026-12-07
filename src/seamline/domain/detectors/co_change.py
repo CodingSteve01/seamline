@@ -35,7 +35,9 @@ def coupled_pairs(facts: HistoryFacts, lines: Mapping[str, int]) -> list[Pair]:
     for (a, b), together in facts.together.items():
         if together < MIN_TOGETHER or a not in lines or b not in lines:
             continue
-        factor = min(wilson_lower(together, facts.revisions[a]), wilson_lower(together, facts.revisions[b]))
+        # revisions from the same commits as the pairs; large change sets would only lower every share alike
+        revisions = facts.paired_revisions
+        factor = min(wilson_lower(together, revisions[a]), wilson_lower(together, revisions[b]))
         if factor >= THRESHOLD:
             pairs.append(Pair(a, b, round(factor, 2), together))
     return pairs

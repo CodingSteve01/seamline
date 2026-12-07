@@ -70,7 +70,14 @@ def _scan(binary: str, config: Path, cwd: str, files: list[str]) -> list[RuleMat
         for line in result.stdout.splitlines():
             hit = json.loads(line)
             matches.append(
-                RuleMatch(hit["ruleId"], hit["file"], hit["range"]["start"]["line"] + 1, hit["text"], hit["message"])
+                RuleMatch(
+                    hit["ruleId"],
+                    hit["file"],
+                    hit["range"]["start"]["line"] + 1,
+                    hit["text"],
+                    hit["message"],
+                    str(hit.get("severity", "error")).lower(),
+                )
             )
     return matches
 
@@ -93,4 +100,4 @@ def _split_vue(repo: str, path: str, mirror: Path) -> str | None:
 
 
 def _unmirror(match: RuleMatch) -> RuleMatch:
-    return RuleMatch(match.rule, match.path.removesuffix(".ts"), match.line, match.text, match.message)
+    return RuleMatch(match.rule, match.path.removesuffix(".ts"), match.line, match.text, match.message, match.severity)

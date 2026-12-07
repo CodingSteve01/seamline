@@ -15,7 +15,8 @@ class Settings:
     # history
     since: str = "2 years ago"
     area_depth: int = 0  # directory levels that form an area; 0 = the file's own directory
-    max_changeset: int = 40  # commits with more code files are bulk changes (formatting, renames) and skipped
+    max_changeset: int = 40  # commits with more code files are large change sets: changes, but no pairs
+    bulk_changeset: int = 400  # commits with more code files are mechanical (formatting, renames) and skipped
     # what is judged
     ignore: tuple[str, ...] = ()  # globs that are left out entirely (generated code)
     legacy: tuple[str, ...] = ()  # globs that are ranked with everything else but reported apart
