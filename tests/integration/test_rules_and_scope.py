@@ -304,3 +304,27 @@ def test_a_status_compare_that_only_sorts_or_styles_is_not_a_business_rule(repo:
     repo.commit("feat: jobs")
     matches = rules.run(repo.path, ["app/components/Jobs.vue"], [pack])
     assert [(m.rule, m.line) for m in matches] == [("status-compared-in-component", 8)]
+
+
+@needs_ast_grep
+def test_a_blocking_hook_message_puts_the_facts_first_and_marks_the_signals(
+    nuxt: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    nuxt.write(
+        "app/components/RowList.vue",
+        FETCHING_COMPONENT.replace(
+            '<script setup lang="ts">', "<script setup lang=\"ts\">\nimport { useRows } from '../composables/useRows'"
+        ),
+    )
+    nuxt.write(
+        "app/composables/useRows.ts",
+        "import RowList from '../components/RowList.vue'\nexport const useRows = () => RowList\n",
+    )
+    nuxt.commit("feat: cycle")
+    hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(nuxt.root / "app/components/RowList.vue")}}))
+    assert main(["--repo", nuxt.path, "--claude-hook"]) == 2
+    err = capsys.readouterr().err
+    facts, _, signals = err.partition("Signals, not blocking")
+    assert "Dependency cycles" in facts
+    assert "component-fetches-data" not in facts
+    assert "component-fetches-data" in signals

@@ -49,3 +49,14 @@ def test_a_second_identical_rule_violation_in_the_same_file_is_new() -> None:
                           RuleMatch("ui-saves-model", "ui/A.kt", 20, "r.save()", "m")])  # fmt: skip
     assert len(twice) == 2
     assert [f.line for f in new_or_worse(twice, snapshot(once))] == [20]
+
+
+def test_a_match_inside_another_match_of_the_same_rule_is_one_finding() -> None:
+    outer = RuleMatch("ui-raw-sql", "ui/A.kt", 5, 'h.writableDatabase.execSQL("DELETE")', "m", "error")
+    inner = RuleMatch("ui-raw-sql", "ui/A.kt", 5, "h.writableDatabase", "m", "error")
+    other_line = RuleMatch("ui-raw-sql", "ui/A.kt", 9, "h.writableDatabase", "m", "error")
+    found = rules.detect([inner, outer, other_line])
+    assert [(f.line, f.evidence["code"]) for f in found] == [
+        (5, 'h.writableDatabase.execSQL("DELETE")'),
+        (9, "h.writableDatabase"),
+    ]
