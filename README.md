@@ -76,6 +76,8 @@ Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[ru
 Own rules: any ast-grep rule directory via `rules_dir`.
 
 How every number is computed, and why: [docs/method.md](docs/method.md).
+How precise the findings are on three production repositories, with runtime and memory:
+[docs/validation.md](docs/validation.md).
 
 ## Configuration
 
