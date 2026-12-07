@@ -78,6 +78,13 @@ An edge A -> B means A cannot be understood without B. Only exact resolution, no
 - **C#**: a type name used in a file points to the files that declare it in a visible namespace: the file's own
   and enclosing namespaces, its usings and the project's global usings.
 
+Every edge records whether it is **verified**. Imports, Nuxt's maps, Kotlin names (properties are camelCase by
+convention, so a PascalCase name is a type, an object or a composable), C# fully qualified names and aliases are. A
+C# name is verified where it stands in a type position: a declaration (`Order order`), `new`, a generic argument, a
+cast, `is`/`as`, `typeof`, a base list or an attribute. A C# name seen only as `Name.Member` is **inferred**: in C#
+properties are PascalCase too, so `Status.Open` may be the enum or a property called Status. On a solution with
+14,000 C# files 17 % of the C# edges are inferred, mostly static calls such as `Error.Validation(…)`.
+
 Files are grouped into modules by the first matching `modules` pattern (its shortest matching prefix), else by the
 first `module_depth` directories. A pattern starting with `re:` is a regular expression matched at the start of the
 path; the matched text is the module. It joins what directories split: in a solution with one project per layer,
@@ -86,13 +93,15 @@ cycle between domains shows even though the project references themselves are ac
 
 ## Cycle
 
-Strongly connected components of the module graph (Tarjan, iterative). One finding per component with more than one
-module, factor 1.0: a cycle is a fact, not a likelihood. The evidence names the **cheapest cut**: the module edge
+Strongly connected components of the module graph (Tarjan, iterative), factor 1.0. A cycle that holds on verified
+edges alone is a **fact**. A cycle that needs an inferred edge is a **signal** and names the module dependencies that
+rest on inferred edges only: the compiler may disagree. The evidence names the **cheapest cut**: the module edge
 carried by the fewest file imports, with one example, which is usually the import that was added by mistake.
 
 ## Forbidden dependency
 
-Every file edge whose source matches a `[[forbid]]` `from` glob and whose target matches its `to` glob. Factor 1.0.
+Every file edge whose source matches a `[[forbid]]` `from` glob and whose target matches its `to` glob. Factor 1.0;
+a fact on a verified edge, a signal on an inferred one.
 
 ## Hub
 
@@ -112,23 +121,29 @@ ast-grep rule packs, run over the production files (or only the scoped ones). Vu
 temporary mirror with blank lines in front, so a match keeps the original line number. Every match is a finding with
 factor 1.0; its identity is the rule and the matched code with whitespace collapsed, so it survives moving lines.
 
-A rule's own `severity` decides what it is: `error` is a fact and may block (a screen running raw SQL), `warning` and
-`hint` are signals (a component fetching data is often wrong, but a feature component may own its data). The shipped
-packs follow that line; a project can override any rule with its own `rules_dir`.
+A rule's own `severity` decides what it is: `error` is a fact and may block, `warning` and `hint` are signals. A
+shipped rule is an error only when the matched syntax proves the violation by itself: a screen calling SQLite
+(`execSQL`, `rawQuery`), reactive state at module scope of a Nuxt composable (shared by every server-side request).
+Rules that rest on a name or a convention are warnings: `.save()` in a screen may be an active record or something
+else, `repository.insert()` is judged by the receiver's name, a component may own its data. A project can override
+any rule with its own `rules_dir`.
+
+A second identical match in the same file is a finding of its own (its identity carries the count), so adding one
+is new against a baseline.
 
 ## Facts and signals
 
 | | What | Gate |
 |---|---|---|
-| **Fact** | rule of severity error, cycle, forbidden dependency | `--fail-on rule` blocks; the Claude hook exits 2 |
-| **Signal** | god file, co-change, clone, hub, misplaced, rule of severity warning | reported, never blocking; the Claude hook passes it on as context |
+| **Fact** | rule of severity error, cycle and forbidden dependency on verified edges | `--fail-on rule` (the default with a baseline) blocks; the Claude hook exits 2 |
+| **Signal** | god file, co-change, clone, hub, misplaced, rule of severity warning, cycle or forbidden dependency that needs an inferred edge | reported, never blocking unless `--fail-on any`; the Claude hook passes it on as context |
 
 Deterministic is not the same as correct. A cycle is exact on the graph, and the graph is only as good as name
 resolution (below). Factors of signals are ranks within one repository, not probabilities of a defect.
 
 ## Limits
 
-- **Name resolution is not a compiler.** TypeScript and Vue imports, Kotlin imports and Nuxt's generated maps are
+- **Name resolution is not a compiler.** Edges say whether they are verified (above); facts use verified edges only. TypeScript and Vue imports, Kotlin imports and Nuxt's generated maps are
   exact. C# is resolved by type names in visible namespaces (own and enclosing, usings, global usings per project,
   `<Using>` items of .csproj and Directory.Build.props), fully qualified names, aliases and the `Attribute` suffix;
   edges the `ProjectReference`s forbid are dropped. Measured on a solution with 14,000 C# files against its project
@@ -143,6 +158,9 @@ resolution (below). Factors of signals are ranks within one repository, not prob
 ## Baseline
 
 A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The
-baseline maps fingerprints to factor and weight. A finding is new when its fingerprint is missing, and worse when its
-factor rose by at least 0.05 or its weight grew: a cycle between the same modules that gains imports is worse,
-although its factor stays 1.0. A baseline is written only from a run over the whole repository.
+baseline maps fingerprints to factor, weight and, for cycles, a ten-character key per file import inside it. A
+finding is new when its fingerprint is missing, and worse when its factor rose by at least 0.05, its weight grew, or
+it holds a part the baseline does not know: a cycle between the same modules is worse when it gains an import, and
+also when one import was removed and another added. A baseline is written only from a run over the whole
+repository. With a baseline the gate fails on new or worse facts (`--fail-on rule`); `--fail-on any` is the strict
+mode that fails on new signals too.

@@ -1,7 +1,7 @@
 id: ui-saves-model
 language: Kotlin
-severity: error
-message: A screen saves or deletes a model itself (active record). Screens show state and send intents; a ViewModel or use case does the write.
+severity: warning
+message: A screen seems to save or delete a model itself (active record); `.save()` alone does not prove it. Screens show state and send intents; a ViewModel or use case does the write.
 files: ["**/*Fragment.kt", "**/*Activity.kt", "**/*Dialog.kt", "**/*Adapter.kt"]
 rule:
   any:
@@ -9,3 +9,7 @@ rule:
     - pattern: $MODEL.delete()
   not:
     regex: (?i)file\.delete\(\)$
+constraints:
+  MODEL:
+    not:
+      regex: (?i)(viewmodel|vm|presenter|usecase)$

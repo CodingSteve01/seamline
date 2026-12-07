@@ -71,6 +71,7 @@ class Finding:
     line: int = 0  # 1-based line in files[0] when the finding has one place, else 0
     identity: str = ""  # tells apart two findings of one detector on the same files (e.g. two rule matches)
     weight: int = 0  # how much stands behind it, e.g. the imports inside a cycle; more of it is worse
+    parts: tuple[str, ...] = ()  # what it is made of, e.g. a cycle's file imports; a part the baseline lacks is worse
 
     @property
     def fingerprint(self) -> str:

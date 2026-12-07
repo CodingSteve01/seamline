@@ -1,7 +1,7 @@
 id: ui-writes-data
 language: Kotlin
-severity: error
-message: A screen writes to the database or a repository itself. Screens show state and send intents; a ViewModel or use case does the write.
+severity: warning
+message: A screen seems to write to the database or a repository itself (judged by the receiver's name). Screens show state and send intents; a ViewModel or use case does the write.
 files: ["**/*Fragment.kt", "**/*Activity.kt", "**/*Dialog.kt", "**/*Adapter.kt"]
 rule:
   pattern: $RECEIVER.$METHOD($$$)

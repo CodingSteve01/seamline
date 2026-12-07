@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--claude-hook", action="store_true", help="Claude Code PostToolUse hook: judge the file named "
                       f"on stdin with {','.join(HOOK_DETECTORS)}, report to stderr, exit 2 on a finding")  # fmt: skip
     gate.add_argument("--fail-on", choices=("none", "rule", "any"), help="exit 1 when such a finding is reported "
-                      "(default: any with --baseline, otherwise none)")  # fmt: skip
+                      "(default: rule with --baseline, otherwise none; any is the strict mode)")  # fmt: skip
     out = parser.add_argument_group("output")
     out.add_argument("--format", choices=("text", "json", "sarif"), default="text")
     out.add_argument("--json", action="store_const", const="json", dest="format", help="same as --format json")
@@ -99,7 +99,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         baseline_file.write(args.baseline, snapshot(findings))
     elif args.baseline:
         findings = new_or_worse(findings, baseline_file.read(args.baseline))
-    failed = _fails(args.fail_on or ("any" if args.baseline and not args.update_baseline else "none"), findings)
+    failed = _fails(args.fail_on or ("rule" if args.baseline and not args.update_baseline else "none"), findings)
     if args.claude_hook:
         return _hook(report, findings, settings.top, failed)
     print(_render(args.format, report, findings, settings.top))

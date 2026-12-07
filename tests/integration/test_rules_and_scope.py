@@ -197,17 +197,20 @@ class BreakDialog {
     fun confirm(pin: String) {
         Action().apply { this.pin = pin }.save()
         photoFile.delete()
+        viewModel.save()
+        breakVm.delete()
     }
 }
 """
 
 
 @needs_ast_grep
-def test_a_screen_saving_a_model_itself_is_found_but_deleting_a_file_is_not(repo: Repo) -> None:
+def test_a_screen_saving_a_model_itself_is_a_signal_but_a_file_or_view_model_is_not(repo: Repo) -> None:
+    """`.save()` proves no active record: it is a signal, and a ViewModel's save is the pattern the rule asks for."""
     repo.write("app/times/BreakDialog.kt", ACTIVE_RECORD_DIALOG)
     repo.commit("init")
     matches = rules.run(repo.path, ["app/times/BreakDialog.kt"], ["android"])
-    assert [(m.rule, m.line) for m in matches] == [("ui-saves-model", 5)]
+    assert [(m.rule, m.line, m.severity) for m in matches] == [("ui-saves-model", 5, "warning")]
 
 
 def test_a_scoped_run_cannot_overwrite_the_baseline(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
@@ -267,3 +270,15 @@ def test_the_hook_finds_repository_and_baseline_from_the_edited_file(
     capsys.readouterr()
     hook_input(monkeypatch, edited)
     assert main(["--claude-hook"]) == 0, "the repository's own baseline accepts the known finding"
+
+
+@needs_ast_grep
+def test_with_a_baseline_only_new_facts_fail_unless_strict(nuxt: Repo, tmp_path: Path) -> None:
+    """Signals inform, facts gate: a new warning alone passes, --fail-on any is the strict mode."""
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text('{"version": 2, "findings": {}}')
+    signal_only = ["--repo", nuxt.path, "--files", "app/components/RowList.vue", "--baseline", str(baseline)]
+    assert main(signal_only) == 0
+    assert main([*signal_only, "--fail-on", "any"]) == 1
+    fact = ["--repo", nuxt.path, "--files", "app/composables/useCache.ts", "--baseline", str(baseline)]
+    assert main(fact) == 1
