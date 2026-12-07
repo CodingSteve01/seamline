@@ -29,6 +29,18 @@ CS_ALIAS = re.compile(r"^\s*(?:global\s+)?using\s+\w+\s*=\s*([\w.]+)\s*;", re.M)
 CS_QUALIFIED = re.compile(r"(?<![\w.])([A-Z]\w*(?:\.[A-Za-z_]\w*)+)\b")  # Orders.Domain.Order; starts upper case
 CS_HEADER = re.compile(r"^\s*(?:global\s+)?(?:using|namespace)\b[^\n]*", re.M)
 CS_DECLARATION = re.compile(r"\b(?:class|interface|record|struct|enum)\s+(?:class\s+|struct\s+)?([A-Z]\w*)")
+CS_TYPED = tuple(  # a PascalCase name where only a type can stand; `Name.Member` is left out on purpose
+    re.compile(pattern)
+    for pattern in (
+        r"\bnew\s+([A-Z]\w*)",
+        r"\b(?:typeof\s*\(|is\s+|as\s+)\s*([A-Z]\w*)",
+        r"[<,]\s*([A-Z]\w*)\s*(?=[<>,\[?])",  # generic argument
+        r"\(\s*([A-Z]\w*)\s*\)\s*(?=[\w(@])",  # cast
+        r"\[\s*([A-Z]\w*)\s*(?=[\](,])",  # attribute
+        r"\b([A-Z]\w*)\s*(?:<[^;{}()]*>)?\s*\??\s*(?:\[\s*\])?\s+@?[A-Za-z_]\w*\s*(?=[;,=){])",  # declaration
+    )
+)
+CS_BASES = re.compile(r"\b(?:class|interface|record|struct)\s+\w+(?:<[^{;]*?>)?(?:\([^)]*\))?\s*:\s*([^{;]+)")
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w{2,}\b")
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
 
@@ -41,6 +53,7 @@ class Symbols:
     global_imports: tuple[str, ...] = ()  # C# `global using`
     qualified: tuple[str, ...] = ()  # C# dotted names (fully qualified uses, alias targets); resolved if one is a type
     idents: frozenset[str] = frozenset()  # identifiers the code uses (and component tags in Vue templates)
+    types: frozenset[str] = frozenset()  # C#: names used where only a type can stand (verifies a name match)
 
 
 def extract(path: str, text: str) -> Symbols:
@@ -103,4 +116,12 @@ def _csharp(text: str) -> Symbols:
             sorted(set(CS_ALIAS.findall(code)) | set(CS_QUALIFIED.findall(STRING.sub(" ", CS_HEADER.sub(" ", code)))))
         ),
         idents=_code_identifiers(code),
+        types=_csharp_types(STRING.sub(" ", code)),
     )
+
+
+def _csharp_types(code: str) -> frozenset[str]:
+    names = {name for pattern in CS_TYPED for name in pattern.findall(code)}
+    for bases in CS_BASES.findall(code):
+        names.update(re.findall(r"(?:^|,)\s*([A-Z]\w*)", bases))
+    return frozenset(names)
