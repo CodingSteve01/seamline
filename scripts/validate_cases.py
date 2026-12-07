@@ -59,6 +59,11 @@ def names(finding: dict[str, Any], case: dict[str, Any]) -> bool:  # Any: JSON o
     return any(path == case["file"] or path.startswith(case["file"].rstrip("/") + "/") for path in finding["files"])
 
 
+def cut_of(finding: dict[str, Any]) -> list[str]:  # Any: JSON
+    """The module dependencies a cycle's cut names: `a -> b (3 imports, e.g. …); c -> d (…)`."""
+    return sorted(part.split(" (")[0] for part in str(finding["evidence"].get("cut", "")).split("; ") if part)
+
+
 def score_group(group: dict[str, Any], workdir: Path) -> tuple[list[dict[str, Any]], list[str]]:  # Any: JSON
     repo = workdir / group["dir"]
     build_repo(CASES / "cases" / group["dir"], repo, group.get("filler", 0))
@@ -66,7 +71,10 @@ def score_group(group: dict[str, Any], workdir: Path) -> tuple[list[dict[str, An
     results = []
     for case in group["cases"]:
         hits = [f for f in findings if names(f, case)]
-        results.append({**case, "hits": len(hits)})
+        result = {**case, "hits": len(hits)}
+        if "cut" in case:
+            result["cut_ok"] = any(cut_of(f) == sorted(case["cut"]) for f in hits)
+        results.append(result)
     covered = {id(f) for case in group["cases"] for f in findings if names(f, case)}
     unlabelled = [
         f"{group['dir']}: {f['detector']} {', '.join(f['files'][:2])}" for f in findings if id(f) not in covered
@@ -114,8 +122,10 @@ def main() -> int:
         print(f"{detector:38} {counts} {int(r['duplicates']):>4} {r['precision']:>9} {r['recall']:>6}")
     for case in results:
         mark = {(True, True): "ok  ", (True, False): "MISS", (False, True): "NOIS", (False, False): "ok  "}
+        cut = "" if "cut_ok" not in case else "  cut ok" if case["cut_ok"] else "  CUT WRONG"
         print(
-            f"  {mark[case['truth'] == 'real', case['hits'] > 0]} {case['id']:22} hits={case['hits']}  {case['note']}"
+            f"  {mark[case['truth'] == 'real', case['hits'] > 0]} {case['id']:22} hits={case['hits']}{cut}"
+            f"  {case['note']}"
         )
     if unlabelled:
         print("findings no case covers:")

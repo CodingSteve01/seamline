@@ -230,6 +230,34 @@ def test_cycle_names_the_cheapest_cut() -> None:
     assert str(finding.evidence["cut"]).startswith("billing -> orders (1 imports")
 
 
+LARGE = [
+    ("alpha/a.ts", "beta/b.ts"),
+    ("beta/b.ts", "gamma/g1.ts"),
+    *[(f"gamma/g{i}.ts", f"delta/d{i}.ts") for i in (1, 2, 3)],
+    *[(f"delta/d{i}.ts", f"gamma/g{i}.ts") for i in (1, 2, 3)],
+    *[(f"gamma/g{i}.ts", "alpha/a.ts") for i in (1, 2, 3)],
+]
+
+
+def test_the_cut_of_a_large_cycle_breaks_every_cycle_in_it() -> None:
+    """The lightest edge alone (alpha -> beta) leaves gamma <-> delta: the cut is a set, checked to leave no cycle."""
+    module = {f: f.split("/")[0] for pair in LARGE for f in pair}
+    [finding] = cycles.detect(graph(LARGE), module)
+    assert finding.evidence["cut"] == (
+        "alpha -> beta (1 imports, e.g. alpha/a.ts -> beta/b.ts); delta -> gamma (3 imports, e.g. delta/d1.ts -> gamma/g1.ts)"
+    )
+    assert finding.evidence["cut_imports"] == 4
+
+
+def test_the_cut_prefers_a_forbidden_edge() -> None:
+    """shared -> orders is forbidden and heavier; cutting the allowed orders -> shared would keep the violation."""
+    g = graph([("shared/f.ts", "orders/a.ts"), ("shared/t.ts", "orders/b.ts"), ("orders/a.ts", "shared/d.ts")])
+    module = {f: f.split("/")[0] for f in ("shared/f.ts", "shared/t.ts", "shared/d.ts", "orders/a.ts", "orders/b.ts")}
+    forbidden_edges = {("shared/f.ts", "orders/a.ts"), ("shared/t.ts", "orders/b.ts")}
+    [finding] = cycles.detect(g, module, forbidden=forbidden_edges)
+    assert str(finding.evidence["cut"]).startswith("shared -> orders (2 imports, forbidden")
+
+
 def test_cycle_names_the_edges_of_the_files_in_focus() -> None:
     """In a hook the edited file's own imports into the cycle matter, not the cheapest cut somewhere else."""
     g = graph([("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts"), ("billing/b.ts", "orders/a.ts")])

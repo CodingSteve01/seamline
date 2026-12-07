@@ -100,8 +100,12 @@ cycle between domains shows even though the project references themselves are ac
 
 Strongly connected components of the module graph (Tarjan, iterative), factor 1.0. A cycle that holds on verified
 edges alone is a **fact**. A cycle that needs an inferred edge is a **signal** and names the module dependencies that
-rest on inferred edges only: the compiler may disagree. The evidence names the **cheapest cut**: the module edge
-carried by the fewest file imports, with one example, which is usually the import that was added by mistake.
+rest on inferred edges only: the compiler may disagree. The evidence names a **cut**: a small set of module
+dependencies whose removal leaves the component without any cycle, each with its number of imports and one example.
+It is a greedy feedback arc set on the module graph of the component: while Tarjan still finds a cycle, remove the
+cheapest dependency inside it, where a dependency that a `[[forbid]]` rule names comes first and fewer imports come
+next; then put back every removed dependency whose return closes no cycle. The loop ends only when Tarjan finds no
+cycle, so the cut provably breaks the component; it is small, not always the smallest.
 
 ## Forbidden dependency
 
@@ -163,8 +167,8 @@ resolution (below). Factors of signals are ranks within one repository, not prob
   assembly scanning. A property named like a type in a visible namespace can add an edge that is not there.
 - **Clones compare whole files.** Two equal methods in otherwise different large files stay below the threshold.
 - **`--staged`** judges the staged files as they are on disk, including unstaged edits to them.
-- **Cheapest cut** is the weakest module edge of a cycle, a hint where to start; removing it alone does not always
-  break the cycle when other paths remain.
+- **The cut is greedy.** It breaks every cycle of the component, but a cleverer choice can need fewer imports; it
+  counts imports, not how hard each one is to remove.
 - Files above 1 MB are not read.
 
 ## Baseline

@@ -106,7 +106,8 @@ def _finding(finding: Finding) -> list[str]:
         lines = [f"  {len(finding.files)} modules in {root or './'}: {names}"]
         if "edited" in e:
             lines.append(f"        closed by the edited file: {e['edited']}")
-        return [*lines, f"        cheapest cut: {e['cut']}"]
+        cut = [f"          {part}" for part in str(e["cut"]).split("; ")]
+        return [*lines, f"        cut that removes every cycle ({e['cut_imports']} imports):", *cut]
     if len(finding.files) == 1:
         return [f"  {finding.factor:.2f}  {finding.files[0]}", f"        {_describe(finding.detector, e)}"]
     prefix = posixpath.commonpath(finding.files)

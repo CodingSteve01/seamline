@@ -45,10 +45,11 @@ def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
         found += [_with_similarity(f, prints) for f in coupled]
     if "clone" in on:
         found += [_with_co_changes(f, facts) for f in clones.detect(prints, settings.min_similarity)]
-    if "cycle" in on:
-        found += cycles.detect(graph, module, inputs.focus)
+    banned = forbidden.detect(graph, settings.forbid)
+    if "cycle" in on:  # a cut takes a forbidden import first: removing it fixes two findings at once
+        found += cycles.detect(graph, module, inputs.focus, {(f.files[0], f.files[1]) for f in banned})
     if "forbidden-dependency" in on:
-        found += forbidden.detect(graph, settings.forbid)
+        found += banned
     if "hub" in on:
         # a hub that changes often hurts most: every change ripples into everything that depends on it
         hub_findings = [_with_history(f, facts) for f in hubs.detect(graph)]
