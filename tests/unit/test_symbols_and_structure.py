@@ -1,0 +1,159 @@
+from seamline.domain.detectors import cycles, forbidden, hubs, misplaced
+from seamline.domain.detectors.forbidden import Forbid
+from seamline.domain.structure import Graph, ProjectMaps, build, module_of, strongly_connected
+from seamline.domain.symbols import extract, pascal
+
+VUE = """<template>
+  <ActiveFilterCard :x="1" /><order-row v-for="o in orders" />
+</template>
+<script setup lang="ts">
+import { formatDate } from '~/utils/dates'
+import type { Order } from '#shared/order'
+import Child from './Child.vue'
+// import { gone } from './commented'
+const orders = useOrders()
+</script>"""
+
+
+def test_vue_imports_tags_and_auto_imports() -> None:
+    s = extract("app/pages/orders.vue", VUE)
+    assert s.imports == ("~/utils/dates", "#shared/order", "./Child.vue")
+    assert {"ActiveFilterCard", "OrderRow", "useOrders"} <= s.idents
+
+
+def test_typescript_dynamic_imports_and_reexports() -> None:
+    s = extract("a.ts", "export * from './b'\nconst c = await import('./c')\nconst d = require('./d')")
+    assert s.imports == ("./b", "./c", "./d")
+
+
+def test_kotlin_package_imports_and_top_level_declarations() -> None:
+    text = "package de.app.ui\n\nimport de.app.db.DBHelper\nimport de.app.domain.*\n\nclass ToursFragment : Fragment()\nfun String.pretty() = this\n"
+    s = extract("ToursFragment.kt", text)
+    assert (s.namespace, s.imports, s.declares) == (
+        "de.app.ui",
+        ("de.app.db.DBHelper", "de.app.domain.*"),
+        ("ToursFragment", "pretty"),
+    )
+
+
+def test_csharp_namespace_usings_and_types() -> None:
+    text = "global using Shared.Kernel;\nusing Orders.Domain;\nusing X = Foo.Bar;\nnamespace Orders.Api;\npublic sealed record OrderDto(int Id);\npublic class OrdersController {}"
+    s = extract("OrdersController.cs", text)
+    assert (s.namespace, s.imports, s.global_imports) == ("Orders.Api", ("Orders.Domain",), ("Shared.Kernel",))
+    assert s.declares == ("OrderDto", "OrdersController")
+
+
+def test_pascal_case_of_tags() -> None:
+    assert pascal("active-filter-card") == pascal("ActiveFilterCard") == "ActiveFilterCard"
+
+
+def test_typescript_edges_follow_relative_aliased_and_auto_imports() -> None:
+    files = {
+        "app/pages/orders.vue": extract("orders.vue", VUE),
+        "app/pages/Child.vue": extract("Child.vue", "<template><div/></template>"),
+        "app/utils/dates.ts": extract("dates.ts", "export const formatDate = 1"),
+        "shared/order.ts": extract("order.ts", "export type Order = {}"),
+        "app/components/ActiveFilterCard.vue": extract("x.vue", "<template/>"),
+        "app/composables/useOrders.ts": extract("u.ts", "export const useOrders = () => 1"),
+        "server/api/orders.ts": extract("o.ts", "type X = ActiveFilterCard; const y = useOrders"),
+        "app/utils/table.ts": extract("t.ts", "type Props = ActiveFilterCard"),
+    }
+    maps = ProjectMaps(
+        aliases={"~/": "app/", "#shared/": "shared/"},
+        components={"ActiveFilterCard": "app/components/ActiveFilterCard.vue"},
+        auto_imports={"useOrders": "app/composables/useOrders"},
+        auto_import_excludes=("server/",),
+    )
+    edges = build(files, maps).edges
+    assert edges["app/pages/orders.vue"] == {
+        "app/pages/Child.vue", "app/utils/dates.ts", "shared/order.ts",
+        "app/components/ActiveFilterCard.vue", "app/composables/useOrders.ts",
+    }  # fmt: skip
+    assert "server/api/orders.ts" not in edges  # Nitro does not see the app's auto-imports
+    assert "app/utils/table.ts" not in edges  # component names resolve in templates only
+
+
+def test_kotlin_edges_by_import_wildcard_and_same_package() -> None:
+    files = {
+        "ui/ToursFragment.kt": extract(
+            "a.kt",
+            "package app.ui\nimport app.db.DBHelper\nimport app.domain.*\nclass ToursFragment { val h = DBHelper(); val t: Tour; val b: Binder }",
+        ),
+        "ui/Binder.kt": extract("b.kt", "package app.ui\nclass Binder"),
+        "db/DBHelper.kt": extract("c.kt", "package app.db\nclass DBHelper"),
+        "domain/Tour.kt": extract("d.kt", "package app.domain\ndata class Tour(val id: Int)"),
+        "domain/Unused.kt": extract("e.kt", "package app.domain\nclass Unused"),
+    }
+    assert build(files, ProjectMaps()).edges["ui/ToursFragment.kt"] == {
+        "ui/Binder.kt",
+        "db/DBHelper.kt",
+        "domain/Tour.kt",
+    }
+
+
+def test_csharp_edges_by_visible_namespaces_only() -> None:
+    files = {
+        "Api/OrdersController.cs": extract(
+            "a.cs", "using Orders.Domain;\nnamespace Orders.Api;\nclass OrdersController { Order o; Invoice i; }"
+        ),
+        "Domain/Order.cs": extract("b.cs", "namespace Orders.Domain;\npublic class Order {}"),
+        "Billing/Invoice.cs": extract("c.cs", "namespace Billing;\npublic class Invoice {}"),
+    }
+    assert build(files, ProjectMaps()).edges["Api/OrdersController.cs"] == {"Domain/Order.cs"}
+
+
+def test_module_by_glob_or_depth() -> None:
+    assert module_of("src/features/orders/ui/Page.vue", ("src/features/*",), 1) == "src/features/orders"
+    assert module_of("lib/util/x.ts", ("src/features/*",), 1) == "lib"
+    assert module_of("x.ts", (), 2) == "."
+    vue = "Web/vue/src/domain/Sales/Orders/Page.vue"
+    assert module_of(vue, ("Web/vue/src/domain/*/*", "Shop.*"), 1) == "Web/vue/src/domain/Sales/Orders"
+    assert module_of("Shop.Domain.X/A.cs", ("Web/vue/src/domain/*/*", "Shop.*"), 1) == "Shop.Domain.X"
+
+
+def test_tarjan_finds_cycles_only() -> None:
+    edges = {"a": {"b"}, "b": {"c"}, "c": {"a"}, "d": {"a"}, "e": {"e2"}, "e2": {"e"}}
+    assert strongly_connected(edges, edges) == [["a", "b", "c"], ["e", "e2"]]
+
+
+def graph(pairs: list[tuple[str, str]]) -> Graph:
+    g = Graph()
+    for a, b in pairs:
+        g.add(a, b)
+    return g
+
+
+def test_cycle_names_the_cheapest_cut() -> None:
+    g = graph([("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts"), ("billing/b.ts", "orders/a.ts")])
+    module = {f: f.split("/")[0] for f in ("orders/a.ts", "orders/c.ts", "billing/b.ts")}
+    [finding] = cycles.detect(g, module)
+    assert finding.files == ("billing", "orders")
+    assert str(finding.evidence["cut"]).startswith("billing -> orders (1 imports")
+
+
+def test_forbidden_dependency_is_one_finding_per_edge() -> None:
+    g = graph([("ui/A.kt", "db/D.kt"), ("ui/A.kt", "db/E.kt"), ("ui/A.kt", "ui/B.kt")])
+    found = forbidden.detect(g, (Forbid("ui/*", "db/*", "UI must not touch the database"),))
+    assert [f.files for f in found] == [("ui/A.kt", "db/D.kt"), ("ui/A.kt", "db/E.kt")]
+    assert found[0].principle == "UI must not touch the database"
+
+
+def test_hub_needs_both_directions() -> None:
+    pairs = [(f"in{i}", "hub") for i in range(8)] + [("hub", f"out{i}") for i in range(8)]
+    pairs += [(f"in{i}", "sink") for i in range(8)]
+    assert [f.files for f in hubs.detect(graph(pairs))] == [("hub",)]
+
+
+def test_misplaced_file_works_with_another_module_in_both_directions() -> None:
+    pairs = [("orders/Lost.ts", f"billing/b{i}.ts") for i in range(8)] + [("orders/Lost.ts", "orders/x.ts")]
+    pairs += [(f"billing/c{i}.ts", "orders/Lost.ts") for i in range(4)]
+    module = {f: f.split("/")[0] for p in pairs for f in p}
+    [finding] = misplaced.detect(graph(pairs), module)
+    assert finding.files == ("orders/Lost.ts",)
+    assert finding.evidence["belongs_to"] == "billing"
+
+
+def test_a_layer_above_is_not_misplaced() -> None:
+    pairs = [("app/Service.ts", f"domain/e{i}.ts") for i in range(12)]
+    module = {f: f.split("/")[0] for p in pairs for f in p}
+    assert misplaced.detect(graph(pairs), module) == []

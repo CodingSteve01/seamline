@@ -1,0 +1,11 @@
+id: ui-raw-sql
+language: Kotlin
+severity: error
+message: A screen talks to SQLite directly. Database access belongs in the data layer behind a repository.
+files: ["**/*Fragment.kt", "**/*Activity.kt", "**/*Dialog.kt", "**/*Adapter.kt"]
+rule:
+  any:
+    - pattern: $X.writableDatabase
+    - pattern: $X.readableDatabase
+    - pattern: $X.execSQL($$$)
+    - pattern: $X.rawQuery($$$)

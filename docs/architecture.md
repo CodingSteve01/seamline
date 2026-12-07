@@ -3,14 +3,19 @@
 ## Layers
 
 ```
-cli  ->  adapters  ->  domain
+cli  ->  render | adapters  ->  domain
 ```
 
 | Package | Job | Must not |
 |---|---|---|
-| `domain` | Types and rules, pure functions over plain values | import `adapters` or `cli`; do I/O (`subprocess`, `socket`, `sqlite3`, `urllib`, `http`, `shutil`) |
-| `adapters` | Files, processes, network; translate them into domain types | import `cli` |
-| `cli` | Parse arguments, call adapters and domain, print | hold rules |
+| `domain` | Facts, statistics, detectors, analysis: pure functions over plain values | import any other layer; do I/O (`os`, `pathlib`, `subprocess`, …) |
+| `domain/detectors` | One module per smell, each `detect(facts) -> findings` | import each other |
+| `adapters` | git, caches, config file, baseline file; translate them into domain types | import `render` or `cli` |
+| `render` | Report to text or JSON | import `adapters` or `cli` |
+| `cli` | Parse arguments, wire collectors, analysis and rendering, set the exit code | hold rules |
+
+A new smell is a new module under `domain/detectors/`, wired in `domain/analysis.py`, documented in
+[method.md](method.md), and added to the independence contract in `pyproject.toml`.
 
 A new responsibility gets a new module in the right layer, never an addition to the nearest large file.
 

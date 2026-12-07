@@ -1,0 +1,114 @@
+"""The report for people: grouped by smell, strongest first, every number explained once."""
+
+from __future__ import annotations
+
+import posixpath
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+
+from seamline.domain.model import EvidenceValue, Finding, Report
+
+TITLES = {
+    "rule": "Rule violations (syntax rules)",
+    "forbidden-dependency": "Forbidden dependencies (your own rules in seamline.toml)",
+    "cycle": "Dependency cycles between modules",
+    "god-file": "Many reasons to change in one file (too coarse)",
+    "hub": "Hubs: depended on by many, depending on many",
+    "co-change": "Separate files that never change independently (too fine, moved is not separated)",
+    "clone": "Copied code (one piece of knowledge, several owners)",
+    "misplaced": "Files that work mostly with another module (scattered feature)",
+}
+
+
+def render(report: Report, findings: Iterable[Finding], top: int) -> str:
+    h, g = report.history, report.structure
+    out = [
+        f"seamline · {report.repo}",
+        f"{h.commits_read} commits read, {h.commits_used} used, {h.commits_skipped_bulk} bulk commits skipped; "
+        f"{g.files} source files, {g.edges} dependencies, {g.modules} modules.",
+    ]
+    if h.commits_read == 0:
+        out.append("History not read (no history-based detector enabled).")
+    elif h.thin:
+        out.append("Note: fewer than 300 usable commits. History-based factors are hints, not verdicts.")
+    chosen = list(findings)
+    for detector, title in TITLES.items():
+        same = [f for f in chosen if _group(f.detector) == detector]
+        if detector == "forbidden-dependency":
+            same = _by_source(same)
+        current = [f for f in same if not f.legacy][:top]
+        legacy = [f for f in same if f.legacy][: min(top, 5)]
+        if not same:
+            continue
+        out += ["", f"{title}: {len([f for f in same if not f.legacy])}"]
+        out += [line for f in current for line in _finding(f)] or ["  only in legacy code"]
+        if legacy:
+            out += ["  in legacy code:"] + [line for f in legacy for line in _finding(f)]
+    if report.mirrors:
+        out += ["", "Mirrored files (same name, same length, always together), probably generated; add to ignore:"]
+        out += [f"  {a}  =  {b}" for a, b in report.mirrors]
+    out += ["", "Factor 0..1: how strongly a finding stands out within this repository (docs/method.md)."]
+    return "\n".join(out)
+
+
+def _by_source(findings: list[Finding]) -> list[Finding]:
+    """One entry per depending file in the text report; JSON and SARIF keep one finding per edge."""
+    grouped: dict[tuple[str, str], list[Finding]] = {}
+    for f in findings:
+        grouped.setdefault((f.files[0], f.principle), []).append(f)
+    return [
+        replace(group[0], files=(source, *(f.files[1] for f in group)), evidence={"targets": len(group)})
+        for (source, _), group in grouped.items()
+    ]
+
+
+def _group(detector: str) -> str:
+    return "rule" if detector.startswith("rule:") else detector
+
+
+def _finding(finding: Finding) -> list[str]:
+    e = finding.evidence
+    if finding.detector == "forbidden-dependency":
+        targets = ", ".join(posixpath.basename(t) for t in finding.files[1:6]) + (
+            " …" if len(finding.files) > 6 else ""
+        )
+        return [
+            f"  {finding.files[0]}",
+            f"        depends on {len(finding.files) - 1}: {targets}",
+            f"        {finding.principle}",
+        ]
+    if finding.detector.startswith("rule:"):
+        where = f"{finding.files[0]}:{finding.line}" if finding.line else finding.files[0]
+        detail = e.get("code")
+        return [
+            f"  {finding.detector.removeprefix('rule:')}  {where}",
+            f"        {detail}",
+            f"        {finding.principle}",
+        ]
+    if finding.detector == "cycle":
+        root = posixpath.commonpath(finding.files) if len(finding.files) > 1 else ""
+        names = ", ".join(m[len(root) :].lstrip("/") or m for m in finding.files)
+        return [f"  {len(finding.files)} modules in {root or './'}: {names}", f"        cheapest cut: {e['cut']}"]
+    if len(finding.files) == 1:
+        return [f"  {finding.factor:.2f}  {finding.files[0]}", f"        {_describe(finding.detector, e)}"]
+    prefix = posixpath.commonpath(finding.files)
+    prefix = f"{prefix}/" if prefix else ""
+    lines = [
+        f"  {finding.factor:.2f}  {len(finding.files)} files in {prefix or './'}  ({_describe(finding.detector, e)})"
+    ]
+    return lines + [f"        {f[len(prefix) :]}" for f in finding.files]
+
+
+def _describe(detector: str, e: Mapping[str, EvidenceValue]) -> str:
+    if detector == "god-file":
+        degree = f"fan-in {e.get('fan_in', 0)}, fan-out {e.get('fan_out', 0)}"
+        return f"{e['lines']} lines, {e['changes']} changes, ~{e['reasons']} areas, {e['tickets']} tickets, {degree}"
+    if detector == "hub":
+        return f"{e['fan_in']} files depend on it, it depends on {e['fan_out']}, {e['changes']} changes"
+    if detector == "misplaced":
+        return f"{e['to_that_module']} of {e['links']} links go to {e['belongs_to']}, {e['own_module']} stay home"
+    if detector == "co-change":
+        similar = f", {e['similarity']:.0%} similar code" if e.get("similarity") else ""
+        return f"up to {e['together']}x changed together{similar}"
+    together = e.get("changed_together") or 0
+    return f"{e['shared_fingerprints']} shared fingerprints" + (f", {together}x changed together" if together else "")

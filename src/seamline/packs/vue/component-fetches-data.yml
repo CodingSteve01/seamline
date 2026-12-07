@@ -1,0 +1,13 @@
+id: component-fetches-data
+language: TypeScript
+severity: error
+message: A presentation component loads data itself. Move the call into a composable; the component gets data and emits events.
+files: ["**/components/**"]
+rule:
+  any:
+    - pattern: $fetch($$$)
+    - pattern: useFetch($$$)
+    - pattern: useLazyFetch($$$)
+    - pattern: useAsyncData($$$)
+    - pattern: fetch($$$)
+    - pattern: axios.$METHOD($$$)

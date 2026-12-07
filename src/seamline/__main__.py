@@ -1,5 +1,5 @@
 import sys
 
-from starter.cli import main
+from seamline.cli import main
 
 sys.exit(main())

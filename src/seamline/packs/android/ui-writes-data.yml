@@ -1,0 +1,12 @@
+id: ui-writes-data
+language: Kotlin
+severity: error
+message: A screen writes to the database or a repository itself. Screens show state and send intents; a ViewModel or use case does the write.
+files: ["**/*Fragment.kt", "**/*Activity.kt", "**/*Dialog.kt", "**/*Adapter.kt"]
+rule:
+  pattern: $RECEIVER.$METHOD($$$)
+constraints:
+  METHOD:
+    regex: ^(insert|update|delete|save|upsert)
+  RECEIVER:
+    regex: (?i)(repository|repo|dao|dbhelper|database|db|api)$

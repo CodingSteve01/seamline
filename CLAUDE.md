@@ -1,13 +1,18 @@
-# Starter
+# seamline
 
-Python 3.11+, managed with uv. This core applies in every session. Details live in exactly one file per topic under
-`docs/`; read the matching file before working on that topic (table below).
+Architecture smells from git history and source code. Python 3.11+, managed with uv, no runtime dependencies (ast-grep optional, for rule packs).
+
+This core applies in every session. Details live in exactly one file per topic under `docs/`; read the matching file before working on that topic (table below).
 
 ## Layout
 
 ```
-src/starter/   cli.py -> adapters/ -> domain/   (outer to inner; import-linter enforces it)
-tests/         unit/ (plain values), architecture/ (contracts fire), scripts/ (gate scripts)
+src/seamline/  cli.py -> render/ | adapters/ -> domain/   (outer to inner; import-linter enforces it)
+  domain/      model, settings, stats, history, tokens, symbols, structure graph, detectors/ (one per smell), analysis
+  adapters/    git, caches (history, sources), project maps (tsconfig, Nuxt), ast-grep rules, config, baseline
+  render/      text, JSON and SARIF
+  packs/       ast-grep rule packs shipped with the package
+tests/         unit/ (plain values), integration/ (real temporary git repos), architecture/, scripts/
 scripts/       quality-gate.sh and the single checks, init.sh, harden-repo.sh
 ```
 
@@ -39,6 +44,7 @@ uv run pytest tests/unit -k words        # focused
 
 | Before you … | Read |
 |---|---|
+| add or change a detector, a statistic or a threshold | [docs/method.md](docs/method.md) |
 | add a module, a layer or a dependency, or a contract fails | [docs/architecture.md](docs/architecture.md) |
 | change a check, a limit or the gate, or a check is red | [docs/quality.md](docs/quality.md) |
 | write tests | [docs/testing.md](docs/testing.md) |

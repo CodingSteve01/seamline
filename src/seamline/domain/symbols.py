@@ -1,0 +1,99 @@
+"""What a source file declares and refers to, read from its text. Regular expressions over comment-free code: exact
+for import statements and declarations, deliberately conservative everywhere else."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from seamline.domain.tokens import COMMENT
+
+TS_IMPORT = re.compile(
+    r"""(?:^|[;\s])(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+\s+from\s+)?["']([^"'\n]+)["']"""
+    r"""|\b(?:import|require)\(\s*["']([^"'\n]+)["']\s*\)""",
+    re.M,
+)
+VUE_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S)
+VUE_TEMPLATE = re.compile(r"<template\b[^>]*>(.*)</template>", re.S)
+TAG = re.compile(r"<([A-Za-z][\w.-]*)")
+KOTLIN_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.M)
+KOTLIN_IMPORT = re.compile(r"^\s*import\s+(\w+(?:\.\w+)*(?:\.\*)?)(?:\s+as\s+\w+)?", re.M)
+KOTLIN_DECLARATION = re.compile(
+    r"^(?:(?:public|internal|private|data|sealed|abstract|open|enum|annotation|inline|value|fun)\s+)*"
+    r"(?:class|interface|object|typealias|fun)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)",
+    re.M,
+)
+CS_NAMESPACE = re.compile(r"^\s*namespace\s+([\w.]+)", re.M)
+CS_USING = re.compile(r"^\s*(global\s+)?using\s+(?!static\b)(?!\w+\s*=)([\w.]+)\s*;", re.M)
+CS_DECLARATION = re.compile(r"\b(?:class|interface|record|struct|enum)\s+(?:class\s+|struct\s+)?([A-Z]\w*)")
+IDENTIFIER = re.compile(r"\b[A-Za-z_]\w{2,}\b")
+STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
+
+
+@dataclass(frozen=True)
+class Symbols:
+    namespace: str = ""  # C# namespace or Kotlin package
+    declares: tuple[str, ...] = ()  # top-level names this file defines
+    imports: tuple[str, ...] = ()  # TS specifiers, Kotlin FQNs, C# namespaces
+    global_imports: tuple[str, ...] = ()  # C# `global using`
+    idents: frozenset[str] = frozenset()  # identifiers the code uses (and component tags in Vue templates)
+
+
+def extract(path: str, text: str) -> Symbols:
+    if path.endswith(".vue"):
+        return _vue(text)
+    if path.endswith((".ts", ".tsx", ".js", ".mjs", ".jsx")):
+        return _typescript(text)
+    if path.endswith((".kt", ".kts")):
+        return _kotlin(text)
+    if path.endswith(".cs"):
+        return _csharp(text)
+    return Symbols()
+
+
+def pascal(tag: str) -> str:
+    """`active-filter-card` and `ActiveFilterCard` both become `ActiveFilterCard`."""
+    return "".join(part[:1].upper() + part[1:] for part in re.split(r"[-.]", tag) if part)
+
+
+def _code_identifiers(code: str) -> frozenset[str]:
+    return frozenset(IDENTIFIER.findall(STRING.sub(" ", code)))
+
+
+def _typescript(text: str) -> Symbols:
+    code = COMMENT.sub(" ", text)
+    imports = tuple(dict.fromkeys(a or b for a, b in TS_IMPORT.findall(code)))
+    return Symbols(imports=imports, idents=_code_identifiers(code))
+
+
+def _vue(text: str) -> Symbols:
+    scripts = " ".join(VUE_SCRIPT.findall(text))
+    script = _typescript(scripts)
+    template = VUE_TEMPLATE.search(text)
+    tags = frozenset(pascal(t) for t in TAG.findall(template.group(1))) if template else frozenset()
+    template_idents = _code_identifiers(template.group(1)) if template else frozenset()
+    return Symbols(imports=script.imports, idents=script.idents | tags | template_idents)
+
+
+def _kotlin(text: str) -> Symbols:
+    code = COMMENT.sub(" ", text)
+    package = KOTLIN_PACKAGE.search(code)
+    return Symbols(
+        namespace=package.group(1) if package else "",
+        declares=tuple(dict.fromkeys(KOTLIN_DECLARATION.findall(code))),
+        imports=tuple(KOTLIN_IMPORT.findall(code)),
+        idents=_code_identifiers(code),
+    )
+
+
+def _csharp(text: str) -> Symbols:
+    code = COMMENT.sub(" ", text)
+    namespace = CS_NAMESPACE.search(code)
+    usings = CS_USING.findall(code)
+    return Symbols(
+        namespace=namespace.group(1) if namespace else "",
+        declares=tuple(dict.fromkeys(CS_DECLARATION.findall(code))),
+        imports=tuple(name for is_global, name in usings if not is_global),
+        global_imports=tuple(name for is_global, name in usings if is_global),
+        idents=_code_identifiers(code),
+    )

@@ -1,0 +1,14 @@
+id: status-compared-in-component
+language: TypeScript
+severity: warning
+message: A component compares a status or role literal to decide behaviour. Business rules belong in the domain layer as a named function the component calls.
+files: ["**/components/**", "**/pages/**"]
+rule:
+  any:
+    - pattern: $A.status === $LIT
+    - pattern: $A.status !== $LIT
+    - pattern: $A.state === $LIT
+    - pattern: $A.role === $LIT
+constraints:
+  LIT:
+    kind: string

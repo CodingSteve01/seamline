@@ -4,7 +4,9 @@ updates:
     directory: /
     schedule: { interval: weekly }
     groups: { python: { patterns: ["*"] } }
+    commit-message: { prefix: build, include: scope } # Conventional Commit titles, or the PR title check fails
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
     groups: { actions: { patterns: ["*"] } }
+    commit-message: { prefix: ci }
