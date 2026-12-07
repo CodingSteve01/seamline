@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 from seamline.domain.model import RawCommit
 
@@ -20,6 +21,14 @@ def git(repo: str, *args: str, stdin: str | None = None) -> str:
     if result.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
+
+
+def toplevel(path: str) -> str:
+    """The work tree a file belongs to, from its nearest existing directory (a new file may sit in a new one)."""
+    directory = Path(path).parent
+    while not directory.is_dir() and directory != directory.parent:
+        directory = directory.parent
+    return git(str(directory), "rev-parse", "--show-toplevel").strip()
 
 
 def head(repo: str) -> str:

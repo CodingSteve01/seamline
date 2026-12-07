@@ -243,3 +243,27 @@ def test_csharp_project_files_give_references_and_usings(repo: Repo) -> None:
     assert projects["src/Web"].references == ("src/Domain",)
     assert projects["src/Web"].usings == ("Domain.Orders", "Shared.Kernel")
     assert projects["src/Domain"].usings == ("Shared.Kernel",)
+
+
+@needs_ast_grep
+def test_the_hook_finds_repository_and_baseline_from_the_edited_file(
+    nuxt: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One command for bash and PowerShell: no $CLAUDE_PROJECT_DIR, so the hook works out where it is."""
+    edited = json.dumps(
+        {"tool_name": "Edit", "tool_input": {"file_path": str(nuxt.root / "app/composables/useCache.ts")}}
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    hook_input(monkeypatch, edited)
+    assert main(["--claude-hook"]) == 2
+    assert "module-scope-state" in capsys.readouterr().err
+
+    baseline = nuxt.root / ".seamline/baseline.json"
+    baseline.parent.mkdir()
+    rules_only = ["--detectors", "rules,cycle,forbidden-dependency"]
+    assert main(["--repo", nuxt.path, *rules_only, "--baseline", str(baseline), "--update-baseline"]) == 0
+    capsys.readouterr()
+    hook_input(monkeypatch, edited)
+    assert main(["--claude-hook"]) == 0, "the repository's own baseline accepts the known finding"
