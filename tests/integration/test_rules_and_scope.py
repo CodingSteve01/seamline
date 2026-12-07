@@ -282,3 +282,25 @@ def test_with_a_baseline_only_new_facts_fail_unless_strict(nuxt: Repo, tmp_path:
     assert main([*signal_only, "--fail-on", "any"]) == 1
     fact = ["--repo", nuxt.path, "--files", "app/composables/useCache.ts", "--baseline", str(baseline)]
     assert main(fact) == 1
+
+
+STATUS_COMPONENT = """<script setup lang="ts">
+const props = defineProps<{ jobs: { status: string }[]; order: { status: string } }>()
+const sorted = computed(() => [...props.jobs].sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1)))
+const byState = (a: { status: string }, b: { status: string }) => (a.status === 'running' ? -1 : 1)
+const style = computed(() => ({ opacity: props.order.status === 'pending' ? 0.5 : 1 }))
+const label = computed(() => (props.order.status === 'done' ? 'Done' : 'Open'))
+function cancel() {
+  if (props.order.status === 'cancelled') refund()
+}
+</script>
+"""
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("pack", ["vue", "vue-nuxt"])
+def test_a_status_compare_that_only_sorts_or_styles_is_not_a_business_rule(repo: Repo, pack: str) -> None:
+    repo.write("app/components/Jobs.vue", STATUS_COMPONENT)
+    repo.commit("feat: jobs")
+    matches = rules.run(repo.path, ["app/components/Jobs.vue"], [pack])
+    assert [(m.rule, m.line) for m in matches] == [("status-compared-in-component", 8)]
