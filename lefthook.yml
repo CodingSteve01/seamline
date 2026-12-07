@@ -1,0 +1,22 @@
+# Install once with `lefthook install`. The hooks are the first check; CI runs scripts/quality-gate.sh again.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: ruff-format
+      glob: "*.py"
+      run: uv run --frozen --quiet ruff format {staged_files}
+      stage_fixed: true
+    - name: ruff-fix
+      glob: "*.py"
+      run: uv run --frozen --quiet ruff check --fix {staged_files}
+      stage_fixed: true
+
+commit-msg:
+  jobs:
+    - name: conventional-commit
+      run: python3 scripts/check_commits.py --file {1}
+
+pre-push:
+  jobs:
+    - name: quality-gate
+      run: bash scripts/quality-gate.sh --fast

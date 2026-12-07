@@ -1,0 +1,4 @@
+{
+  "checks": [{ "name": "quality-gate", "run": "bash scripts/quality-gate.sh", "timeout": 900, "show": true }],
+  "builtin": { "size": false, "complexity": false, "duplicates": false, "tests": false }
+}
