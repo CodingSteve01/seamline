@@ -1,0 +1,91 @@
+{
+  "about": "Synthetic cases modelled on findings judged by hand in three real repositories (docs/validation.md). truth: real = an architecture problem a reviewer would want reported, false = it should not be reported. A case is hit when a finding of its detector names the file (and the line, when one is given).",
+  "groups": [
+    {
+      "dir": "vue-nuxt",
+      "cases": [
+        {"id": "cfd-use-fetch", "detector": "rule:component-fetches-data", "file": "app/components/OrderList.vue", "truth": "real", "note": "useFetch in a presentation component"},
+        {"id": "cfd-dollar-fetch", "detector": "rule:component-fetches-data", "file": "app/components/InvoiceTable.vue", "truth": "real", "note": "$fetch in onMounted"},
+        {"id": "cfd-axios", "detector": "rule:component-fetches-data", "file": "app/components/StockPanel.vue", "truth": "real", "note": "axios.get in a component"},
+        {"id": "cfd-raw-fetch", "detector": "rule:component-fetches-data", "file": "app/components/TrackMap.vue", "truth": "real", "note": "raw fetch POST bypassing the API client"},
+        {"id": "cfd-async-data", "detector": "rule:component-fetches-data", "file": "app/components/ReportCard.vue", "truth": "real", "note": "useAsyncData wrapping $fetch: one call, two patterns match"},
+        {"id": "cfd-wrapper", "detector": "rule:component-fetches-data", "file": "app/components/AssignDialog.vue", "truth": "real", "note": "project wrapper around useFetch; the rule knows only the framework names"},
+        {"id": "cfd-repository", "detector": "rule:component-fetches-data", "file": "app/components/CustomerForm.vue", "truth": "real", "note": "component instantiates a repository and writes through it"},
+        {"id": "cfd-blob-viewer", "detector": "rule:component-fetches-data", "file": "app/components/PdfPreview.vue", "truth": "false", "note": "viewer loads the URL it was given; no domain data"},
+        {"id": "cfd-composable", "detector": "rule:component-fetches-data", "file": "app/composables/useOrders.ts", "truth": "false", "note": "the place the rule recommends"},
+        {"id": "cfd-page", "detector": "rule:component-fetches-data", "file": "app/pages/orders.vue", "truth": "false", "note": "a page owns its data by convention"},
+        {"id": "status-business", "detector": "rule:status-compared-in-component", "file": "app/components/OrderActions.vue", "truth": "real", "note": "refund decision on a status literal"},
+        {"id": "status-state-gate", "detector": "rule:status-compared-in-component", "file": "app/components/EditGate.vue", "truth": "real", "note": "edit permission derived from a state literal"},
+        {"id": "status-role-gate", "detector": "rule:status-compared-in-component", "file": "app/components/AdminMenu.vue", "truth": "real", "note": "role check in a component"},
+        {"id": "status-page-filter", "detector": "rule:status-compared-in-component", "file": "app/pages/review.vue", "truth": "real", "note": "which orders are billable, decided in a page"},
+        {"id": "status-includes", "detector": "rule:status-compared-in-component", "file": "app/components/BulkBar.vue", "truth": "real", "note": "['open', 'draft'].includes(x.status) is the same rule, written differently"},
+        {"id": "status-pascal", "detector": "rule:status-compared-in-component", "file": "app/components/RunBadge.vue", "truth": "real", "note": "x.Status from a C# API, PascalCase"},
+        {"id": "status-other-name", "detector": "rule:status-compared-in-component", "file": "app/components/FamilyStep.vue", "truth": "real", "note": "business branch on a literal of another field name"},
+        {"id": "status-sort", "detector": "rule:status-compared-in-component", "file": "app/components/JobList.vue", "truth": "false", "note": "sort comparator: display order, not a rule; matches twice on one line"},
+        {"id": "status-style", "detector": "rule:status-compared-in-component", "file": "app/components/CalendarEvent.vue", "truth": "false", "note": "opacity only"},
+        {"id": "status-dialog-result", "detector": "rule:status-compared-in-component", "file": "app/components/ConfirmResult.vue", "truth": "false", "note": "discriminated union of a dialog result, UI flow"},
+        {"id": "state-module-scope", "detector": "rule:module-scope-state", "file": "app/composables/useFlags.ts", "truth": "real", "note": "ref at module scope, shared by every request"},
+        {"id": "state-typed-ref", "detector": "rule:module-scope-state", "file": "app/composables/useCache.ts", "truth": "real", "note": "the same with a type argument, ref<T>(...), which the pattern ref($$$) does not match"},
+        {"id": "state-in-function", "detector": "rule:module-scope-state", "file": "app/composables/useCounter.ts", "truth": "false", "note": "ref inside the composable"},
+        {"id": "state-use-state", "detector": "rule:module-scope-state", "file": "app/composables/useShared.ts", "truth": "false", "note": "useState is the intended way to share"}
+      ]
+    },
+    {
+      "dir": "android",
+      "cases": [
+        {"id": "sql-exec", "detector": "rule:ui-raw-sql", "file": "app/src/main/java/com/example/shop/ui/OrderFragment.kt", "truth": "real", "note": "helper.writableDatabase.execSQL(...): two patterns, one line"},
+        {"id": "sql-raw-query", "detector": "rule:ui-raw-sql", "file": "app/src/main/java/com/example/shop/ui/StockActivity.kt", "truth": "real", "note": "helper.readableDatabase.rawQuery(...): two patterns, one line"},
+        {"id": "sql-dao", "detector": "rule:ui-raw-sql", "file": "app/src/main/java/com/example/shop/data/OrderDao.kt", "truth": "false", "note": "SQL in the data layer"},
+        {"id": "save-model", "detector": "rule:ui-saves-model", "file": "app/src/main/java/com/example/shop/ui/CheckoutFragment.kt", "truth": "real", "note": "active-record save in a screen"},
+        {"id": "save-ui-state", "detector": "rule:ui-saves-model", "file": "app/src/main/java/com/example/shop/ui/GalleryFragment.kt", "truth": "false", "note": "saves scroll state, no model"},
+        {"id": "save-view-model", "detector": "rule:ui-saves-model", "file": "app/src/main/java/com/example/shop/ui/ProfileFragment.kt", "truth": "false", "note": "delegates to the ViewModel"},
+        {"id": "write-db", "detector": "rule:ui-writes-data", "file": "app/src/main/java/com/example/shop/ui/ScanDialog.kt", "truth": "real", "note": "App.db.insertScan from a dialog"},
+        {"id": "write-api-update", "detector": "rule:ui-writes-data", "file": "app/src/main/java/com/example/shop/ui/ReturnDialog.kt", "line": 10, "truth": "real", "note": "App.api.updateReturn from a dialog"},
+        {"id": "write-api-create", "detector": "rule:ui-writes-data", "file": "app/src/main/java/com/example/shop/ui/ReturnDialog.kt", "line": 8, "truth": "real", "note": "create is not among the listed verbs"},
+        {"id": "write-other-verb", "detector": "rule:ui-writes-data", "file": "app/src/main/java/com/example/shop/ui/PickupFragment.kt", "truth": "real", "note": "cacheToken writes, but the verb is not listed"},
+        {"id": "write-name-only", "detector": "rule:ui-writes-data", "file": "app/src/main/java/com/example/shop/ui/SearchFragment.kt", "truth": "false", "note": "in-memory selection holder named like a repository"},
+        {"id": "forbid-import", "detector": "forbidden-dependency", "file": "app/src/main/java/com/example/shop/ui/LegacyFragment.kt", "truth": "real", "note": "screen imports the database helper"},
+        {"id": "forbid-import-2", "detector": "forbidden-dependency", "file": "app/src/main/java/com/example/shop/ui/OrderFragment.kt", "truth": "real", "note": "screen imports the database helper"},
+        {"id": "forbid-global", "detector": "forbidden-dependency", "file": "app/src/main/java/com/example/shop/ui/ScanDialog.kt", "truth": "real", "note": "reaches the helper through a global object, no import of it"},
+        {"id": "forbid-view-model", "detector": "forbidden-dependency", "file": "app/src/main/java/com/example/shop/ui/OrderViewModel.kt", "truth": "false", "note": "a ViewModel may use the data layer"}
+      ]
+    },
+    {
+      "dir": "structure",
+      "cases": [
+        {"id": "cycle-small", "detector": "cycle", "file": "src/billing", "truth": "real", "note": "two modules, two imports: actionable"},
+        {"id": "cycle-large", "detector": "cycle", "file": "src/gamma", "truth": "real", "note": "four modules; the cheapest cut alone does not break the component"},
+        {"id": "cycle-none", "detector": "cycle", "file": "src/ui", "truth": "false", "note": "layered, no way back"},
+        {"id": "forbid-value", "detector": "forbidden-dependency", "file": "src/shared/format.ts", "truth": "real", "note": "shared imports a feature"},
+        {"id": "forbid-type-only", "detector": "forbidden-dependency", "file": "src/shared/types.ts", "truth": "real", "note": "type-only import is still knowledge of the feature"},
+        {"id": "cycle-via-forbidden", "detector": "cycle", "file": "src/shared", "truth": "real", "note": "the forbidden import also closes a cycle with the feature"},
+        {"id": "forbid-reverse", "detector": "forbidden-dependency", "file": "src/features/orders/label.ts", "truth": "false", "note": "feature uses shared: allowed direction"}
+      ]
+    },
+    {
+      "dir": "clones",
+      "cases": [
+        {"id": "clone-copy", "detector": "clone", "file": "shop/src/amount.ts", "truth": "real", "note": "verbatim copy in two packages"},
+        {"id": "clone-renamed", "detector": "clone", "file": "reports/src/money.ts", "truth": "real", "note": "same code, identifiers renamed"},
+        {"id": "clone-layer-mirror", "detector": "clone", "file": "server/src/OrderDto.ts", "truth": "false", "note": "entity and DTO mirror each other by design"},
+        {"id": "clone-one-liner", "detector": "clone", "file": "shop/src/round.ts", "truth": "false", "note": "too small to be knowledge"}
+      ]
+    },
+    {
+      "dir": "csharp-nested",
+      "filler": 300,
+      "cases": [
+        {"id": "hub-nested-order", "detector": "hub", "file": "Shop.Orders/Errors/OrderErrors.cs", "truth": "false", "note": "ten files in one namespace each declare a nested class Codes; Codes.X is resolved to all ten"},
+        {"id": "hub-nested-line", "detector": "hub", "file": "Shop.Orders/Errors/OrderLineErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-delivery", "detector": "hub", "file": "Shop.Orders/Errors/DeliveryErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-invoice", "detector": "hub", "file": "Shop.Orders/Errors/InvoiceErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-payment", "detector": "hub", "file": "Shop.Orders/Errors/PaymentErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-refund", "detector": "hub", "file": "Shop.Orders/Errors/RefundErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-voucher", "detector": "hub", "file": "Shop.Orders/Errors/VoucherErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-basket", "detector": "hub", "file": "Shop.Orders/Errors/BasketErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-shipment", "detector": "hub", "file": "Shop.Orders/Errors/ShipmentErrors.cs", "truth": "false", "note": "same"},
+        {"id": "hub-nested-return", "detector": "hub", "file": "Shop.Orders/Errors/ReturnErrors.cs", "truth": "false", "note": "same"}
+      ]
+    }
+  ]
+}
