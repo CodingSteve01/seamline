@@ -16,6 +16,7 @@ from seamline.domain.model import Finding, Kind, Report
 from seamline.domain.paths import PathPolicy
 from seamline.domain.renames import follow_renames
 from seamline.domain.settings import ALL_DETECTORS, Settings
+from seamline.domain.structure import module_of
 from seamline.render import json_report, sarif, text
 
 HISTORY_DETECTORS = {"god-file", "co-change"}
@@ -89,7 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if args.claude_hook else 2  # a broken checker must never stop the agent's work
     if report is None:
         return 0
-    findings = [f for f in report.findings if only is None or _touches(f, only)]
+    findings = [f for f in report.findings if only is None or _touches(f, only, settings)]
     if args.baseline and args.update_baseline:
         baseline_file.write(args.baseline, snapshot(findings))
     elif args.baseline:
@@ -103,9 +104,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 1 if failed else 0
 
 
-def _touches(finding: Finding, only: set[str]) -> bool:
-    """A finding concerns a file it names, or a module (directory) the file lies in, as cycles name modules."""
-    return any(path == name or path.startswith(name.rstrip("/") + "/") for name in finding.files for path in only)
+def _touches(finding: Finding, only: set[str], settings: Settings) -> bool:
+    """A finding concerns a file it names, or a module the file belongs to, as cycles name modules."""
+    modules = {module_of(path, settings.modules, settings.module_depth) for path in only}
+    return any(
+        name in only or name in modules or any(path.startswith(name.rstrip("/") + "/") for path in only)
+        for name in finding.files
+    )
 
 
 def _scope(args: argparse.Namespace) -> set[str] | None:

@@ -140,3 +140,18 @@ def test_claude_hook_does_not_block_on_its_own_errors(repo: Repo, monkeypatch: p
     repo.commit("init", "a.ts")
     hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(repo.root / "a.ts")}}))
     assert main(["--repo", repo.path, "--claude-hook"]) == 0
+
+
+def test_a_cycle_between_domains_spread_over_layer_projects_is_reported(repo: Repo) -> None:
+    repo.write("seamline.toml", 'detectors = ["cycle"]\nmodules = ["re:^Shop\\\\.Domain\\\\.[A-Za-z]+"]\n')
+    repo.write("Shop.Domain.Orders/Order.cs", "namespace Shop.Domain.Orders;\npublic class Order { }\n")
+    repo.write(
+        "Shop.Domain.Orders.Application/Place.cs",
+        "using Shop.Domain.Billing;\nnamespace Shop.Domain.Orders.Application;\npublic class Place { Invoice i; }\n",
+    )
+    repo.write(
+        "Shop.Domain.Billing/Invoice.cs",
+        "using Shop.Domain.Orders;\nnamespace Shop.Domain.Billing;\npublic class Invoice { Order o; }\n",
+    )
+    repo.commit("init")
+    assert main(["--repo", repo.path, "--files", "Shop.Domain.Orders.Application/Place.cs", "--fail-on", "any"]) == 1

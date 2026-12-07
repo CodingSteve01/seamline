@@ -93,6 +93,7 @@ legacy = ["legacy/*", "wwwroot/js/*"] # judged, reported apart
 
 # structure
 modules = ["app/features/*", "app/*", "server/*"]  # first matching pattern wins; otherwise module_depth
+# modules = ['re:^Shop\.Domain\.[A-Za-z]+', "Shop.*"]  # re: joins Shop.Domain.Orders and .Orders.Application
 module_depth = 2
 tsconfig = [".nuxt/tsconfig.json"]   # path aliases
 aliases = { "@/" = "src/" }          # extra aliases
