@@ -13,20 +13,30 @@ import re
 
 SHINGLE = 12  # tokens per k-gram
 WINDOW = 8  # k-grams per winnowing window
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/|<!--.*?-->|^\s*#(?!region|endregion|if|else|elif|endif)[^\n]*", re.S | re.M)
+# One left-to-right scan: a string is read before a comment can start inside it ("http://…" stays a string).
 TOKEN = re.compile(
     r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"  # string literals
+    r"|(?P<comment>//[^\n]*|/\*.*?\*/|<!--.*?-->|^[ \t]*#(?!region|endregion|if|else|elif|endif)[^\n]*)"
     r"|\d[\w.]*"  # number literals
     r"|[A-Za-z_$][\w$]*"  # identifiers and keywords
-    r"|[^\s\w]"  # operators and punctuation
+    r"|[^\s\w]",  # operators and punctuation
+    re.S | re.M,
 )
 MODULUS = (1 << 61) - 1
 BASE = 1_000_003
 
 
+def strip_comments(text: str) -> str:
+    """The text with every comment replaced by a space; strings, even with // inside, stay as they are."""
+    return TOKEN.sub(lambda m: " " if m.group("comment") is not None else m.group(0), text)
+
+
 def tokens(text: str) -> list[str]:
     result = []
-    for token in TOKEN.findall(COMMENT.sub(" ", text)):
+    for match in TOKEN.finditer(text):
+        token = match.group(0)
+        if match.group("comment") is not None:
+            continue
         if token[0] in "\"'`":
             result.append("$S")
         elif token[0].isdigit():

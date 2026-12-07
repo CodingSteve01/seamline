@@ -17,7 +17,7 @@ from seamline.domain.symbols import Symbols, extract
 from seamline.domain.tokens import fingerprints
 
 MAX_BYTES = 1_000_000  # larger files are data or bundles, not code anyone wrote
-CACHE_VERSION = 2  # raise when a cached row would no longer match what the code computes
+CACHE_VERSION = 3  # raise when a cached row would no longer match what the code computes
 
 
 def load(repo: str, policy: PathPolicy) -> list[SourceFile]:
@@ -56,6 +56,7 @@ def _read(file: Path, key: str) -> dict[str, Any] | None:
             "declares": symbols.declares,
             "imports": symbols.imports,
             "global_imports": symbols.global_imports,
+            "qualified": symbols.qualified,
             "idents": sorted(symbols.idents),
         },
     }
@@ -67,5 +68,6 @@ def _symbols(row: dict[str, Any]) -> Symbols:
         declares=tuple(row["declares"]),
         imports=tuple(row["imports"]),
         global_imports=tuple(row["global_imports"]),
+        qualified=tuple(row["qualified"]),
         idents=frozenset(row["idents"]),
     )

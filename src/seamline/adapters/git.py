@@ -92,10 +92,13 @@ def worktree_blobs(repo: str) -> dict[str, str]:
 
 def changed_files(repo: str, since: str | None, staged: bool) -> set[str]:
     """Files a change touches: staged ones, or everything that differs from the merge base with `since`
-    (committed, staged, unstaged and untracked)."""
+    (committed, staged, unstaged and untracked). NUL-separated, so names with spaces survive."""
     if staged:
-        return set(git(repo, "diff", "--cached", "--name-only", "--diff-filter=d").split())
+        return _names(git(repo, "diff", "--cached", "--name-only", "-z", "--diff-filter=d"))
     base = git(repo, "merge-base", since or "HEAD", "HEAD").strip()
-    names = git(repo, "diff", "--name-only", "--diff-filter=d", base).split()
-    names += git(repo, "ls-files", "--others", "--exclude-standard").split()
-    return set(names)
+    names = _names(git(repo, "diff", "--name-only", "-z", "--diff-filter=d", base))
+    return names | _names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
+
+
+def _names(output: str) -> set[str]:
+    return {name for name in output.split("\0") if name}

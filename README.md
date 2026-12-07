@@ -52,7 +52,7 @@ Three pillars, independent of each other. Where two agree, the finding says so; 
 |---|---|---|
 | **God file**: many reasons to change in one file | size, effective number of areas the file changes with, number of changes | geometric mean of the three percentile ranks; from 0.8 |
 | **Co-change**: separate files that never change independently | how often each file changes only together with the other | Wilson lower bound (95 %) in both directions; from 0.5 |
-| **Clone**: copied code | shared token fingerprints, robust against renamed identifiers | Jaccard similarity of winnowed fingerprints; from 0.5 |
+| **Clone**: copied code | shared token fingerprints; literals normalised, a renamed identifier only breaks the shingles around it | Jaccard similarity of winnowed fingerprints; from 0.5 |
 
 **Structure**: the exact dependency graph. TypeScript and Vue imports with tsconfig paths and Nuxt auto-imports
 (read from `.nuxt/components.d.ts` and `imports.d.ts`), Kotlin imports and packages, C# types in visible namespaces.
@@ -86,7 +86,8 @@ since = "2 years ago"     # history window, any date git understands
 top = 15                  # findings per smell
 detectors = ["god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules"]
 area_depth = 0            # directory levels that form an area for co-change (0 = a file's own directory)
-max_changeset = 40        # commits touching more code files are bulk changes and skipped
+max_changeset = 40        # larger commits (squash-merged pull requests) count as changes, not for pairs
+bulk_changeset = 400      # larger still: mechanical (formatting, mass renames), skipped
 min_similarity = 0.5      # Jaccard similarity from which two files are clones
 ignore = ["src/generated/*"]          # left out entirely
 legacy = ["legacy/*", "wwwroot/js/*"] # judged, reported apart
@@ -125,7 +126,8 @@ seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook af
 The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
 touch the given files. A finding's identity is its detector, files and, for rules, the matched code; never line
 numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse.
-`--fail-on rule` fails only on deterministic findings (rules, cycles, forbidden dependencies), not on statistics.
+`--fail-on rule` fails only on facts: rules of severity error, cycles, forbidden dependencies. Statistics and rules of
+severity warning are signals: reported, never blocking. Why, and where the analysis stops: [docs/method.md](docs/method.md#facts-and-signals).
 
 lefthook:
 
@@ -140,9 +142,11 @@ GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`
 
 ### Claude Code
 
-`--claude-hook` reads the PostToolUse input on stdin, judges the file Claude just wrote with the deterministic
-detectors (rules, cycles, forbidden dependencies) and, when that file adds a finding, prints it to stderr and exits
-with 2. Claude Code shows that text to the model, which then fixes the code or explains why not. With a baseline only
+`--claude-hook` reads the PostToolUse input on stdin and judges the file Claude just wrote with the deterministic
+detectors (rules, cycles, forbidden dependencies). A new fact (rule of severity error, cycle, forbidden dependency)
+goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. For a cycle
+it names the edited file's own imports that close it. A new signal (rule of severity warning) is passed on as
+`additionalContext`, without blocking: the model judges whether it applies. With a baseline only
 new findings count, so old debt does not nag on every edit. If seamline is missing, fails or the file is not code,
 the hook stays silent: it never blocks work for its own sake. About 1.5 seconds on a large repository.
 

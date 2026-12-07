@@ -1,6 +1,6 @@
 id: component-fetches-data
 language: TypeScript
-severity: error
+severity: warning
 message: A presentation component loads data itself. Move the call into a composable; the component gets data and emits events.
 files: ["**/components/**"]
 rule:

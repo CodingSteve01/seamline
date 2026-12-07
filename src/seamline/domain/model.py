@@ -51,6 +51,7 @@ class RuleMatch:
     line: int  # 1-based
     text: str
     message: str
+    severity: str = "error"  # the rule's own: only error is a fact that may block, warning and hint are signals
 
 
 class Kind(StrEnum):
@@ -69,6 +70,7 @@ class Finding:
     legacy: bool = False
     line: int = 0  # 1-based line in files[0] when the finding has one place, else 0
     identity: str = ""  # tells apart two findings of one detector on the same files (e.g. two rule matches)
+    weight: int = 0  # how much stands behind it, e.g. the imports inside a cycle; more of it is worse
 
     @property
     def fingerprint(self) -> str:
@@ -84,6 +86,7 @@ class HistorySummary:
     commits_skipped_bulk: int
     files_judged: int
     thin: bool
+    commits_unpaired: int = 0
 
 
 @dataclass(frozen=True)
