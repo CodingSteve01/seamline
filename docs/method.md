@@ -174,11 +174,44 @@ resolution (below). Factors of signals are ranks within one repository, not prob
 ## Baseline
 
 A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The
-baseline maps fingerprints to factor, weight, kind (fact or signal) and, for cycles, a ten-character key per file
-import inside it. A finding is new when its fingerprint is missing, and worse when its factor rose by at least 0.05,
-its weight grew, it holds a part the baseline does not know, or it was accepted as a signal and is a fact now: a
-cycle between the same modules is worse when it gains an import, also when one import was removed and another added,
-and when it no longer needs an inferred edge. Baselines written before the kind was stored (version 2) leave it
-unknown, so nothing escalates against them until the baseline is written again. A baseline is written only from a run over the whole
-repository. With a baseline the gate fails on new or worse facts (`--fail-on rule`); `--fail-on any` is the strict
+baseline maps fingerprints to factor, weight, kind (fact or signal) and, for cycles, a ten-character key per
+dependency between its modules. A finding is new when its fingerprint is missing, and worse when its factor rose by
+at least 0.05, its weight grew, it holds a part the baseline does not know, or it was accepted as a signal and is a
+fact now. A cycle's weight is the number of imports its cut removes, so a cycle between the same modules is worse
+when it is harder to break: a new dependency between its modules, a costlier cut, or no longer needing an
+inferred edge. Another import along a dependency the cut leaves alone is not worse, nor is a cut that moves to
+another dependency at the same cost: a branch that only works inside a cycle that is already there does not block.
+The cut is greedy (above), so its cost is an upper bound; it is computed the same way on both sides.
+
+Baselines written before the kind was stored (version 2) leave it unknown, so nothing escalates against them until
+the baseline is written again. Baselines before version 4 stored a cycle's file imports and their count, neither its
+dependencies nor its cut: a cycle they accepted is **unjudged**, the run is incomplete (below) until the baseline is
+written again. Migration: write it from the unchanged base branch, never from the feature branch, which would accept
+the branch's own changes:
+
+```bash
+git worktree add ../base origin/main            # the reference, untouched
+cd ../base && seamline --detectors rules,cycle,forbidden-dependency \
+  --baseline .seamline/baseline.json --update-baseline
+```
+
+then commit that file together with the new pinned version. A baseline is written only from a run over the whole
+repository, and never from an incomplete one. With a baseline the gate fails on new or worse facts (`--fail-on rule`); `--fail-on any` is the strict
 mode that fails on new signals too.
+
+## Passed, failed, incomplete
+
+Nothing found and nothing checked are different results. A detector that is enabled but cannot run (ast-grep
+missing or refused by the operating system, see [windows.md](windows.md)) and a cycle an old baseline cannot judge
+make the run **incomplete**:
+
+| Status | Exit | Meaning |
+|---|---|---|
+| passed | 0 | every enabled check ran, nothing new or worse fails |
+| failed | 1 | a finding fails `--fail-on`, whether or not every check ran |
+| refused | 2 | bad arguments or configuration, or `--update-baseline` on an incomplete run |
+| incomplete | 3 | no finding fails, but a check did not run: CI and gate scripts fail on it |
+
+JSON carries `status` and `not_checked` (detector and reason), SARIF `invocations[0].executionSuccessful = false` with
+one `toolExecutionNotifications` entry each, the text report a `Not checked:` line. The Claude hook goes on with the
+checks that ran and passes the `Not checked:` line to the model as context, so the agent knows what was not judged.

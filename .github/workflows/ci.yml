@@ -57,13 +57,25 @@ jobs:
   windows:
     name: Tests on Windows
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run --frozen --extra rules pytest
+      # docs/windows.md: ast-grep from an approved folder (here the pinned official release, hash checked), seamline
+      # without the rules extra, started as python -m seamline. Runners enforce no App Control: this proves the path.
+      - name: Approved ast-grep, as IT would provide it
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\ast-grep.zip"
+          Invoke-WebRequest -Uri "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-pc-windows-msvc.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "1F27FF60EE033BDFE5D7EA781A869E410B2D882D6C84A6AFEA8280FC4BBF0716") { throw "ast-grep hash differs" }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\approved"
+          "SEAMLINE_AST_GREP=$env:RUNNER_TEMP\approved\ast-grep.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Smoke test of the documented installation path
+        run: uv run --frozen python scripts/smoke_install.py
 
   pr-title:
     name: PR title

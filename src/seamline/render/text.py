@@ -23,9 +23,15 @@ TITLES = {
 def render(report: Report, findings: Iterable[Finding], top: int, *, brief: bool = False) -> str:
     """`brief` leaves out run statistics and the legend: an agent hook needs the findings only."""
     body = _body(report, list(findings), top)
+    if not report.complete:
+        body += ["", f"Not checked: {not_checked(report)}. Nothing found there is not a pass."]
     if brief:
         return "\n".join(body).strip("\n")
     return "\n".join([*_header(report), *body, "", FACTOR_LEGEND])
+
+
+def not_checked(report: Report) -> str:
+    return "; ".join(f"{detector} ({reason})" for detector, reason in report.not_checked)
 
 
 CUT_LINES = 8  # a hook message goes to the model; a long cut would bury the line that matters
@@ -106,7 +112,7 @@ def _finding(finding: Finding) -> list[str]:
         names = ", ".join(m[len(root) :].lstrip("/") or m for m in finding.files)
         lines = [f"  {len(finding.files)} modules in {root or './'}: {names}"]
         if "edited" in e:
-            lines.append(f"        closed by the edited file: {e['edited']}")
+            lines.append(f"        imports of the edited files inside it: {e['edited']}")
         parts = str(e["cut"]).split("; ")
         cut = [f"          {part}" for part in parts[:CUT_LINES]]
         cut += [f"          … {len(parts) - CUT_LINES} more in --json"] if len(parts) > CUT_LINES else []

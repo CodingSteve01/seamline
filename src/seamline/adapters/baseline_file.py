@@ -4,22 +4,28 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from seamline.domain.baseline import Accepted
 from seamline.domain.model import Kind
 
-VERSION = 3
+VERSION = 4
 
 
 def read(path: str) -> dict[str, Accepted]:
     """Version 1 stored a factor per fingerprint, version 2 [factor, weight] or [factor, weight, [part keys]],
-    version 3 adds the kind after the weight where it is known: [factor, weight, kind, [part keys]]."""
+    version 3 adds the kind after the weight where it is known: [factor, weight, kind, [part keys]]. Version 4 keeps
+    that row; a cycle's parts are its module dependencies and its weight the imports its cut removes. Older rows are
+    marked stale: a cycle they accepted is unjudged (see domain.baseline.unjudged) until the file is written again."""
     file = Path(path)
     if not file.exists():
         return {}
     data = json.loads(file.read_text(encoding="utf-8"))
-    return {str(k): _accepted(v) for k, v in data.get("findings", {}).items()}
+    accepted = {str(k): _accepted(v) for k, v in data.get("findings", {}).items()}
+    if data.get("version", 1) < VERSION:
+        accepted = {k: replace(v, parts=None, stale=True) for k, v in accepted.items()}
+    return accepted
 
 
 def _accepted(value: object) -> Accepted:

@@ -7,6 +7,7 @@ mirror of the repository, with blank lines in front so that line numbers stay th
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,6 +27,10 @@ class RulesError(RuntimeError):
     pass
 
 
+class RulesUnavailableError(RulesError):
+    """ast-grep is missing or cannot start, e.g. Windows security refusing an executable: the rules are not checked."""
+
+
 def available_packs() -> list[str]:
     root = resources.files("seamline") / "packs"
     return sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith("_"))
@@ -37,9 +42,7 @@ def run(repo: str, files: Iterable[str], packs: Iterable[str], rules_dir: str = 
         rule_dirs.append(str((Path(repo) / rules_dir).resolve()))
     if not rule_dirs:
         return []
-    binary = shutil.which("ast-grep") or shutil.which("sg")
-    if binary is None:
-        raise RulesError("rule packs need ast-grep on PATH (https://ast-grep.github.io)")
+    binary = _binary()
     files = sorted(files)
     with tempfile.TemporaryDirectory(prefix="seamline-") as temporary:
         config = Path(temporary) / "sgconfig.yml"
@@ -50,6 +53,23 @@ def run(repo: str, files: Iterable[str], packs: Iterable[str], rules_dir: str = 
         vue = [_split_vue(repo, f, mirror) for f in files if f.endswith(".vue")]
         matches += [_unmirror(m) for m in _scan(binary, config, str(mirror), [v for v in vue if v])]
     return matches
+
+
+APPROVED = "SEAMLINE_AST_GREP"  # an ast-grep executable IT allowed, e.g. in an admin-writable folder on Windows
+HELP = f"set {APPROVED} to an ast-grep allowed on this machine, see docs/windows.md"
+
+
+def _binary() -> str:
+    """The approved ast-grep if one is named, otherwise the one on PATH. Missing is a check that cannot run."""
+    approved = os.environ.get(APPROVED)
+    if approved:
+        if not Path(approved).is_file():
+            raise RulesUnavailableError(f"{APPROVED} names {approved}, which does not exist")
+        return approved
+    found = shutil.which("ast-grep") or shutil.which("sg")
+    if found is None:
+        raise RulesUnavailableError(f"ast-grep is not on PATH; install seamline[rules] or {HELP}")
+    return found
 
 
 def _pack_dir(name: str) -> str:
@@ -64,7 +84,10 @@ def _scan(binary: str, config: Path, cwd: str, files: list[str]) -> list[RuleMat
     for start in range(0, len(files), CHUNK):
         command = [binary, "scan", "-c", str(config), "--json=stream", *files[start : start + CHUNK]]
         # Fixed argument list, no shell; exit code 1 only means "found error-level matches".
-        result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+        except OSError as error:
+            raise RulesUnavailableError(f"ast-grep could not start ({binary}): {error}; {HELP}") from error
         if result.returncode not in (0, 1):
             raise RulesError(f"ast-grep failed: {result.stderr.strip()[:500]}")
         for line in result.stdout.splitlines():

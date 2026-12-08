@@ -16,6 +16,15 @@ tests/         unit/ (plain values), integration/ (real temporary git repos), ar
 scripts/       quality-gate.sh and the single checks, init.sh, harden-repo.sh
 ```
 
+## Confidentiality (public repository)
+
+seamline is public; the maintainer also uses it on non-public code at work. Never publish anything about that
+employer or its software in issues, PRs, PR comments, commits, docs, test data or fixtures: no company, product,
+repository or module names, ticket keys, internal paths, hosts or URLs, people, copied code, metrics or sizes of
+non-public repositories, their weaknesses or refactorings. Public are generic findings, fully synthetic examples in
+a neutral domain (a shop: orders, invoices) and measurements on public open-source projects. Internal measurements
+stay outside the repository. Doubt means leave it out and ask the maintainer. This applies to every agent and person.
+
 ## Hard rules
 
 Apply to new and changed code. Existing code does not block, new code does (ratchet).
@@ -48,3 +57,4 @@ uv run pytest tests/unit -k words        # focused
 | add a module, a layer or a dependency, or a contract fails | [docs/architecture.md](docs/architecture.md) |
 | change a check, a limit or the gate, or a check is red | [docs/quality.md](docs/quality.md) |
 | write tests | [docs/testing.md](docs/testing.md) |
+| touch installation, ast-grep or anything Windows | [docs/windows.md](docs/windows.md) |

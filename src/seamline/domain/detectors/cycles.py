@@ -103,8 +103,12 @@ def _finding(
     ]
     if edited:
         evidence["edited"] = "; ".join(edited[:5])
-    parts = tuple(f"{s} -> {t}" for edges in inside.values() for s, t in edges)
-    return Finding(NAME, tuple(component), 1.0, PRINCIPLE, evidence, kind, weight=len(parts), parts=parts)
+    # Worse means harder to break: a new dependency between its modules, or a cut that costs more imports. Another
+    # import along a dependency the cut leaves alone changes neither.
+    parts = tuple(f"{a} -> {b}" for a, b in inside)
+    return Finding(
+        NAME, tuple(component), 1.0, PRINCIPLE, evidence, kind, weight=int(evidence["cut_imports"]), parts=parts
+    )
 
 
 def _describe(pair: tuple[str, str], edges: list[tuple[str, str]], forbidden: Set[tuple[str, str]]) -> str:

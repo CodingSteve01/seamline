@@ -3,9 +3,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from seamline.adapters import baseline_file
-from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot
-from seamline.domain.detectors import rules
+from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot, unjudged
+from seamline.domain.detectors import cycles, rules
 from seamline.domain.model import Finding, Kind, RuleMatch
+from seamline.domain.structure import Graph
 
 
 def finding(files: tuple[str, ...], factor: float) -> Finding:
@@ -91,7 +92,94 @@ def test_the_baseline_file_keeps_the_kind_and_reads_version_2(tmp_path: Path) ->
     version_2 = {"version": 2, "findings": {signal.fingerprint: [1.0, 2, [part_key("a -> b")]]}}
     Path(path).write_text(json.dumps(version_2), encoding="utf-8")
     assert new_or_worse([fact], baseline_file.read(path)) == []
-    assert new_or_worse([replace(fact, parts=("c -> d",))], baseline_file.read(path))  # parts still count
+    assert new_or_worse([replace(fact, parts=("c -> d",))], baseline_file.read(path)) == []  # parts were file imports
     version_1 = {"version": 1, "findings": {signal.fingerprint: 1.0}}
     Path(path).write_text(json.dumps(version_1), encoding="utf-8")
     assert new_or_worse([replace(fact, weight=9)], baseline_file.read(path)) == []
+
+
+def cycle(imports: list[tuple[str, str]]) -> Finding:
+    g = Graph()
+    for a, b in imports:
+        g.add(a, b)
+    [found] = cycles.detect(g, {f: f.split("/")[0] for pair in imports for f in pair})
+    return found
+
+
+def test_a_cycle_is_worse_only_when_it_is_harder_to_break() -> None:
+    """billing -> orders (2 imports) and orders -> billing (1 import, the cut). Another import along billing -> orders
+    leaves the cut as it was; one along the cut, or a new dependency between the modules, makes it harder to break."""
+    known = [("billing/b.ts", "orders/a.ts"), ("billing/c.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")]
+    baseline = snapshot([cycle(known)])
+    off_cut = cycle([*known, ("billing/d.ts", "orders/e.ts")])
+    swapped = cycle([*known[1:], ("billing/d.ts", "orders/e.ts")])
+    on_cut = cycle([*known, ("orders/e.ts", "billing/b.ts")])
+    assert new_or_worse([off_cut, swapped], baseline) == []
+    assert new_or_worse([on_cut], baseline) == [on_cut]
+    three = [("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "shop/s.ts"), ("shop/s.ts", "billing/b.ts")]
+    new_dependency = cycle([*three, ("orders/a.ts", "billing/c.ts")])
+    assert new_or_worse([new_dependency], snapshot([cycle(three)])) == [new_dependency]
+
+
+def write_version_3(path: Path, accepted: Finding) -> None:
+    """What version 3 stored for a cycle: total imports as weight, a key per file import as parts."""
+    keys = sorted(part_key(f"{a}/x.ts -> {b}/x.ts") for a, b in (p.split(" -> ") for p in accepted.parts))
+    row = [1.0, len(keys), "rule", keys]
+    path.write_text(json.dumps({"version": 3, "findings": {accepted.fingerprint: row}}), encoding="utf-8")
+
+
+def test_a_cycle_against_a_baseline_before_version_4_is_unjudged_not_passed(tmp_path: Path) -> None:
+    """Version 3 stored file imports and their count, not dependencies and the cut's cost: it can neither confirm
+    nor rule out that a cycle got harder to break. Unjudged, so the run is incomplete until the baseline is rewritten
+    from the reference branch, and never silently passed."""
+    known = [("billing/b.ts", "orders/a.ts"), ("billing/c.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")]
+    path = tmp_path / "baseline.json"
+    write_version_3(path, cycle(known))
+    old = baseline_file.read(str(path))
+    new_dependency = cycle([*known, ("billing/b.ts", "orders/x.ts"), ("orders/x.ts", "billing/d.ts")])
+    costlier_cut = cycle([*known, ("orders/e.ts", "billing/b.ts")])
+    unchanged = cycle(known)
+    for finding in (new_dependency, costlier_cut, unchanged):
+        assert new_or_worse([finding], old) == []
+        assert unjudged([finding], old) == [finding]
+    clone = Finding("clone", ("a", "b"), 0.6, "p", {}, weight=3)
+    assert unjudged([clone], {clone.fingerprint: Accepted(0.6, 3, stale=True)}) == []  # only parts changed meaning
+    assert unjudged([unchanged], snapshot([unchanged])) == []
+
+
+def test_inside_a_large_cycle_only_a_costlier_cut_is_worse() -> None:
+    """Four modules, cut alpha -> beta (1) and delta -> gamma (3), as in the cycle detector's tests."""
+    large = [
+        ("alpha/a.ts", "beta/b.ts"),
+        ("beta/b.ts", "gamma/g1.ts"),
+        *[(f"gamma/g{i}.ts", f"delta/d{i}.ts") for i in (1, 2, 3)],
+        *[(f"delta/d{i}.ts", f"gamma/g{i}.ts") for i in (1, 2, 3)],
+        *[(f"gamma/g{i}.ts", "alpha/a.ts") for i in (1, 2, 3)],
+    ]
+    baseline = snapshot([cycle(large)])
+    along_kept = cycle([*large, ("gamma/g4.ts", "alpha/a.ts"), ("beta/b2.ts", "gamma/g2.ts")])
+    other_cut_as_cheap = cycle([*large, ("delta/d4.ts", "gamma/g1.ts")])  # gamma -> delta, 3 imports, now cuts
+    costlier = cycle([*large, ("alpha/a2.ts", "beta/b.ts"), ("beta/b2.ts", "gamma/g1.ts")])  # 1 became 2 everywhere
+    assert new_or_worse([along_kept, other_cut_as_cheap], baseline) == []
+    assert new_or_worse([costlier], baseline) == [costlier]
+
+
+def test_a_cut_that_moves_to_another_dependency_at_the_same_cost_is_not_worse() -> None:
+    before = cycle([("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts")])
+    moved = cycle([("billing/b.ts", "orders/a.ts"), ("billing/d.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")])
+    assert before.evidence["cut"] != moved.evidence["cut"]
+    assert new_or_worse([moved], snapshot([before])) == []
+
+
+def test_fewer_imports_inside_a_cycle_are_not_worse() -> None:
+    before = cycle([("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts"), ("orders/c.ts", "billing/b.ts")])
+    lighter = cycle([("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")])
+    assert new_or_worse([lighter], snapshot([before])) == []
+
+
+def test_a_new_sub_cycle_between_the_same_modules_is_worse() -> None:
+    """shop -> billing closes billing <-> shop inside the known three-module cycle: a new dependency."""
+    three = [("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "shop/s.ts"), ("shop/s.ts", "billing/b.ts")]
+    sub_cycle = cycle([*three, ("billing/c.ts", "shop/t.ts")])
+    assert sub_cycle.files == cycle(three).files
+    assert new_or_worse([sub_cycle], snapshot([cycle(three)])) == [sub_cycle]
