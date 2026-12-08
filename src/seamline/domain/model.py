@@ -104,3 +104,8 @@ class Report:
     structure: StructureSummary
     findings: tuple[Finding, ...]
     mirrors: tuple[tuple[str, str], ...]
+    not_checked: tuple[tuple[str, str], ...] = ()  # (detector, reason): enabled but could not run, so not passed
+
+    @property
+    def complete(self) -> bool:
+        return not self.not_checked

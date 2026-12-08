@@ -129,7 +129,9 @@ seamline --files src/a.vue src/b.ts --fail-on rule              # editor hook af
 The scope flags keep the analysis repository-wide (statistics need the whole picture) and report only findings that
 touch the given files. A finding's identity is its detector, files and, for rules, the matched code; never line
 numbers, so moving code around does not create new ones. A factor that rises by 0.05 or more counts as worse, and
-so does a cycle with an import the baseline does not know, and a signal that became a fact.
+so does a cycle that got harder to break (a new dependency between its modules or a costlier cut), and a signal that
+became a fact. Exit 0 passed, 1 failed, 2 refused, 3 incomplete: a check that could not run is never a pass
+([docs/method.md](docs/method.md#passed-failed-incomplete)).
 `--fail-on rule`, the default with a baseline, fails only on facts: rules of severity error, and cycles and forbidden
 dependencies on verified edges (a C# name seen only as `Name.Member` could be a property, so an edge resting on it
 makes a signal). Statistics and rules of
@@ -183,9 +185,10 @@ An update is a change of the pinned commit, together with the baseline it wrote.
 
 `python -m seamline` instead of the `seamline` command: on Windows `uvx` would start a small `seamline.exe` launcher
 from its cache, and Smart App Control, Defender or AppLocker often refuse unsigned executables there. Python itself
-is the only program that has to start. The rule packs also need `ast-grep.exe`; if Windows refuses to start it,
-seamline says `rules not checked` on stderr and judges cycles and forbidden dependencies all the same. Running the
-rules too on such a machine needs ast-grep allowed by the security policy, or the same check on Linux or macOS (CI).
+is the only program that has to start. The rule packs also need `ast-grep.exe`: an ast-grep
+that IT allowed is named by `SEAMLINE_AST_GREP`. If none can start, the hook goes on with cycles and forbidden
+dependencies and tells the model that the rules were not checked; a gate run is incomplete (exit 3). Never bypass the
+security policy: [docs/windows.md](docs/windows.md).
 
 Accept today's findings once, with the same detectors:
 

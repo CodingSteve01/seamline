@@ -39,8 +39,18 @@ def render(report: Report, findings: Iterable[Finding]) -> str:
             }
         },
         "results": results,
+        "invocations": [_invocation(report)],
     }
     return json.dumps({"$schema": SCHEMA, "version": "2.1.0", "runs": [run]}, indent=2, ensure_ascii=False)
+
+
+def _invocation(report: Report) -> dict[str, object]:
+    """SARIF's own place for "the tool did not do everything it was asked to": not successful, one note each."""
+    notes = [
+        {"level": "error", "message": {"text": f"{d} not checked: {r}"}, "descriptor": {"id": d}}
+        for d, r in report.not_checked
+    ]
+    return {"executionSuccessful": report.complete, "toolExecutionNotifications": notes}
 
 
 def _rule(rule: str, text: str) -> dict[str, object]:

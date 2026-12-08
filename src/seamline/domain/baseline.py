@@ -19,13 +19,33 @@ class Accepted:
     weight: int | None = None  # version 1 stored the factor only
     parts: frozenset[str] | None = None  # keys of its parts, see part_key
     kind: Kind | None = None  # version 2 did not store whether it was a fact or a signal
+    stale: bool = False  # written before version 4: a cycle's parts and weight meant something else then
 
 
 def new_or_worse(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:
-    """New, a factor clearly higher, more weight, a part the baseline does not know, or a signal that became a fact:
-    a cycle between the same modules with more imports is worse, so is one that swapped an old import for a new one,
-    and so is one that now holds on verified edges alone."""
-    return [f for f in findings if f.fingerprint not in baseline or _worse(f, baseline[f.fingerprint])]
+    """New, a factor clearly higher, more weight, a part the baseline does not know, or a signal that became a fact.
+
+    For a cycle the parts are the dependencies between its modules and the weight is the number of imports its cut
+    removes: it is worse when it is harder to break, through a new dependency (also one that closes a new, smaller
+    cycle among the same modules) or a costlier cut. More imports along dependencies the cut leaves alone are not
+    worse. A cycle the baseline cannot judge is left to `unjudged`, never passed here as known."""
+    return [
+        f
+        for f in findings
+        if f.fingerprint not in baseline or (not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]))
+    ]
+
+
+def unjudged(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:
+    """Findings with parts that a baseline before version 4 accepted. It stored a cycle's file imports and their
+    count, neither its dependencies nor the cost of its cut, so it can neither confirm nor rule out that the cycle
+    got harder to break. The run is incomplete until the baseline is written again from the reference branch."""
+    return [f for f in findings if _stale(f, baseline)]
+
+
+def _stale(finding: Finding, baseline: Mapping[str, Accepted]) -> bool:
+    accepted = baseline.get(finding.fingerprint)
+    return bool(finding.parts) and accepted is not None and accepted.stale
 
 
 def _worse(finding: Finding, accepted: Accepted) -> bool:
@@ -37,7 +57,7 @@ def _worse(finding: Finding, accepted: Accepted) -> bool:
 
 
 def part_key(part: str) -> str:
-    """Short and stable: a large cycle has thousands of imports, the baseline stores ten characters for each."""
+    """Short and stable: the baseline stores ten characters for each part, e.g. a dependency between two modules."""
     return hashlib.sha256(part.encode()).hexdigest()[:10]
 
 

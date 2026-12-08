@@ -6,12 +6,13 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from seamline import __version__
 from seamline.adapters import baseline_file, config_file, git, history, hook, project, rules, sources
 from seamline.domain.analysis import Inputs, analyse
-from seamline.domain.baseline import new_or_worse, snapshot
+from seamline.domain.baseline import new_or_worse, snapshot, unjudged
 from seamline.domain.history import HistoryFacts, aggregate
 from seamline.domain.model import Finding, Kind, Report
 from seamline.domain.paths import PathPolicy
@@ -23,6 +24,7 @@ from seamline.render import json_report, sarif, text
 HISTORY_DETECTORS = {"god-file", "co-change"}
 # Deterministic and fast: what an agent hook can act on after every edit. Statistics belong in a report.
 HOOK_DETECTORS = ("rules", "cycle", "forbidden-dependency")
+INCOMPLETE = 3  # an enabled detector could not run: nothing found is not the same as nothing there
 HOOK_BLOCKS = 2  # Claude Code shows a PostToolUse hook's stderr to the model when it exits with 2
 
 
@@ -65,15 +67,16 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
         facts = aggregate(commits, policy, settings.area_depth, settings.max_changeset, settings.bulk_changeset)
     files = sources.load(repo, policy)
     matches = []
+    not_checked: list[tuple[str, str]] = []
     if "rules" in on and (settings.packs or settings.rules_dir):
         targets = [f.path for f in files if only is None or f.path in only]
         try:
             matches = rules.run(repo, targets, settings.packs, settings.rules_dir)
-        except rules.RulesUnavailableError as error:  # the other detectors still judge; say what was not checked
-            print(f"seamline: rules not checked: {error}", file=sys.stderr)
+        except rules.RulesUnavailableError as error:  # the other detectors still judge; the report says what not
+            not_checked.append(("rules", str(error)))
     maps = project.load(repo, settings.tsconfig, settings.aliases, settings.nuxt_dir)
     inputs = Inputs(str(Path(repo).resolve()), facts, files, matches, maps, frozenset(only or ()))
-    return analyse(inputs, settings, policy)
+    return replace(analyse(inputs, settings, policy), not_checked=tuple(not_checked))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -95,18 +98,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (config_file.ConfigError, git.GitError, rules.RulesError) as error:
         print(f"seamline: {error}", file=sys.stderr)
         return 0 if args.claude_hook else 2  # a broken checker must never stop the agent's work
-    if report is None:
-        return 0
+    return _judge(args, report, settings, only) if report is not None else 0
+
+
+def _judge(args: argparse.Namespace, report: Report, settings: Settings, only: set[str] | None) -> int:
+    """Baseline, verdict and exit code: 0 passed, 1 failed, 2 refused, 3 incomplete (a check could not run)."""
+    if args.update_baseline and not report.complete:
+        print(
+            f"seamline: baseline not written, the analysis is incomplete: {text.not_checked(report)}", file=sys.stderr
+        )
+        return 2
     findings = [f for f in report.findings if only is None or _touches(f, only, settings)]
     if args.baseline and args.update_baseline:
         baseline_file.write(args.baseline, snapshot(findings))
     elif args.baseline:
-        findings = new_or_worse(findings, baseline_file.read(args.baseline))
+        accepted = baseline_file.read(args.baseline)
+        if stale := unjudged(findings, accepted):
+            reason = f"{len(stale)} cycles accepted by a baseline before version 4; write it again from the base branch"
+            report = replace(report, not_checked=(*report.not_checked, ("baseline", reason)))
+        findings = new_or_worse(findings, accepted)
     failed = _fails(args.fail_on or ("rule" if args.baseline and not args.update_baseline else "none"), findings)
     if args.claude_hook:
         return _hook(report, findings, settings.top, failed)
-    print(_render(args.format, report, findings, settings.top))
-    return 1 if failed else 0
+    status = "failed" if failed else "passed" if report.complete else "incomplete"
+    print(_render(args.format, report, findings, settings.top, status))
+    return {"failed": 1, "incomplete": INCOMPLETE}.get(status, 0)
 
 
 def _hook_args(args: argparse.Namespace) -> bool:
@@ -141,7 +157,7 @@ def _hook(report: Report, findings: list[Finding], top: int, failed: bool) -> in
             )
         print(message, file=sys.stderr)
         return HOOK_BLOCKS
-    if findings:
+    if findings or not report.complete:
         context = "seamline signals (not blocking; judge whether they apply):\n" + text.render(
             report, findings, top, brief=True
         )
@@ -168,9 +184,9 @@ def _scope(args: argparse.Namespace) -> set[str] | None:
     return None
 
 
-def _render(format_: str, report: Report, findings: list[Finding], top: int) -> str:
+def _render(format_: str, report: Report, findings: list[Finding], top: int, status: str) -> str:
     if format_ == "json":
-        return json_report.render(report, findings)
+        return json_report.render(report, findings, status)
     if format_ == "sarif":
         return sarif.render(report, findings)
     return text.render(report, findings, top)

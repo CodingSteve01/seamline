@@ -352,12 +352,9 @@ def test_a_blocking_hook_message_puts_the_facts_first_and_marks_the_signals(
     assert "component-fetches-data" in signals
 
 
-def test_an_ast_grep_that_cannot_start_skips_the_rules_only(
-    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Windows security may refuse to start the unsigned ast-grep.exe: the other detectors still judge, and the
-    warning says what was not checked instead of a traceback that fails the gate."""
-
+@pytest.fixture
+def blocked_ast_grep(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> Repo:
+    """Windows security may refuse to start the unsigned ast-grep.exe: subprocess raises, as it does there."""
     start = subprocess.run
 
     def blocked(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:  # Any: run's own options
@@ -368,10 +365,133 @@ def test_an_ast_grep_that_cannot_start_skips_the_rules_only(
     monkeypatch.setattr(shutil, "which", lambda name: f"C:/uv/Scripts/{name}.exe")
     monkeypatch.setattr(subprocess, "run", blocked)
     repo.write("seamline.toml", 'packs = ["vue-nuxt"]\nmodule_depth = 1\n')
+    repo.write("billing/price.ts", "export const price = 1\n")
+    repo.write("orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
+    repo.commit("init")
+    return repo
+
+
+def test_a_check_that_could_not_run_is_incomplete_not_passed(
+    blocked_ast_grep: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No violation found and rules not run are two different things: exit 3, and the report says which."""
+    args = ["--repo", blocked_ast_grep.path, "--detectors", "rules,cycle", "--fail-on", "rule"]
+    assert main(args) == 3
+    captured = capsys.readouterr()
+    assert "Not checked: rules (ast-grep could not start" in captured.out
+    assert main([*args, "--format", "json"]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "incomplete"
+    assert [c["detector"] for c in report["not_checked"]] == ["rules"]
+    assert "blocked by group policy" in report["not_checked"][0]["reason"]
+    assert main([*args, "--format", "sarif"]) == 3
+    [invocation] = json.loads(capsys.readouterr().out)["runs"][0]["invocations"]
+    assert invocation["executionSuccessful"] is False
+    assert invocation["toolExecutionNotifications"][0]["descriptor"]["id"] == "rules"
+
+
+def test_a_finding_still_fails_although_a_check_could_not_run(
+    blocked_ast_grep: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocked_ast_grep.write("billing/price.ts", "import { list } from '../orders/list'\nexport const price = list\n")
+    blocked_ast_grep.commit("cycle")
+    assert (
+        main(["--repo", blocked_ast_grep.path, "--detectors", "rules,cycle", "--format", "json", "--fail-on", "rule"])
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "failed"
+
+
+def test_no_baseline_is_written_from_an_incomplete_run(
+    blocked_ast_grep: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = blocked_ast_grep.root / ".seamline" / "baseline.json"
+    args = ["--repo", blocked_ast_grep.path, "--detectors", "rules,cycle", "--baseline", str(path), "--update-baseline"]
+    assert main(args) == 2
+    assert not path.exists()
+    assert "baseline not written" in capsys.readouterr().err
+
+
+def test_the_hook_goes_on_without_the_rules_and_tells_the_agent(
+    blocked_ast_grep: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(blocked_ast_grep.root / "orders/list.ts")}}))
+    assert main(["--repo", blocked_ast_grep.path, "--claude-hook"]) == 0
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert "Not checked: rules (ast-grep could not start" in context
+
+
+def test_a_baseline_before_version_4_makes_a_known_cycle_incomplete(
+    repo: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Migration: an old baseline cannot judge a cycle, so the gate does not pass until it is written again from the
+    reference branch; with the rewritten baseline the same tree passes."""
+    repo.write("seamline.toml", "module_depth = 1\n")
     repo.write("billing/price.ts", "import { list } from '../orders/list'\nexport const price = list\n")
     repo.write("orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
     repo.commit("init")
-    assert main(["--repo", repo.path, "--detectors", "rules,cycle", "--fail-on", "rule"]) == 1
-    err = capsys.readouterr().err
-    assert "rules not checked: ast-grep could not start" in err
-    assert "blocked by group policy" in err
+    path = repo.root / ".seamline" / "baseline.json"
+    args = ["--repo", repo.path, "--detectors", "cycle", "--baseline", str(path)]
+    assert main([*args, "--update-baseline"]) == 0
+    capsys.readouterr()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["version"] = 3
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main([*args, "--format", "json"]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "incomplete"
+    assert "before version 4" in report["not_checked"][0]["reason"]
+    assert main([*args, "--update-baseline"]) == 0
+    assert main(args) == 0
+
+
+def rules_repo(repo: Repo) -> Repo:
+    repo.write("seamline.toml", 'packs = ["vue-nuxt"]\n')
+    repo.write("app/components/RowList.vue", FETCHING_COMPONENT)
+    repo.commit("init")
+    return repo
+
+
+def test_an_approved_ast_grep_path_wins_over_the_one_on_path(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """IT may allow one ast-grep.exe in an admin-writable folder: SEAMLINE_AST_GREP names it, PATH is not asked."""
+    approved = tmp_path / "ast-grep.exe"
+    approved.write_text("", encoding="utf-8")
+    started: list[str] = []
+    start = subprocess.run
+
+    def record(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:  # Any: run's own options
+        if command[0] == str(approved):
+            started.append(command[0])
+            return subprocess.CompletedProcess(command, 0, "", "")
+        return start(command, **options)
+
+    monkeypatch.setenv("SEAMLINE_AST_GREP", str(approved))
+    monkeypatch.setattr(shutil, "which", lambda name: pytest.fail(f"PATH asked for {name}"))
+    monkeypatch.setattr(subprocess, "run", record)
+    assert rules.run(rules_repo(repo).path, ["app/components/RowList.vue"], ["vue-nuxt"]) == []
+    assert started == [str(approved)]
+
+
+def test_a_missing_ast_grep_makes_the_run_incomplete(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules_repo(repo)
+    monkeypatch.setenv("SEAMLINE_AST_GREP", str(repo.root / "missing" / "ast-grep.exe"))
+    assert main(["--repo", repo.path, "--format", "json"]) == 3
+    [entry] = json.loads(capsys.readouterr().out)["not_checked"]
+    assert "SEAMLINE_AST_GREP" in entry["reason"]
+    monkeypatch.delenv("SEAMLINE_AST_GREP")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert main(["--repo", repo.path, "--format", "json"]) == 3
+    assert "ast-grep" in json.loads(capsys.readouterr().out)["not_checked"][0]["reason"]
+
+
+def test_a_start_refused_by_windows_says_where_to_look(
+    blocked_ast_grep: Repo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--repo", blocked_ast_grep.path, "--detectors", "rules", "--format", "json"]) == 3
+    reason = json.loads(capsys.readouterr().out)["not_checked"][0]["reason"]
+    assert "SEAMLINE_AST_GREP" in reason
+    assert "docs/windows.md" in reason

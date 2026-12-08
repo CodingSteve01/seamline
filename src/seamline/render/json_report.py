@@ -9,10 +9,13 @@ from dataclasses import asdict
 from seamline.domain.model import Finding, Report
 
 
-def render(report: Report, findings: Iterable[Finding]) -> str:
+def render(report: Report, findings: Iterable[Finding], status: str = "") -> str:
+    """`status`: passed, failed or incomplete (an enabled detector could not run; `not_checked` says which)."""
     return json.dumps(
         {
             "repo": report.repo,
+            "status": status,
+            "not_checked": [{"detector": d, "reason": r} for d, r in report.not_checked],
             "history": asdict(report.history),
             "structure": asdict(report.structure),
             "findings": [
