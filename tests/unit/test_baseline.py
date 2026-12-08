@@ -4,8 +4,9 @@ from pathlib import Path
 
 from seamline.adapters import baseline_file
 from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot
-from seamline.domain.detectors import rules
+from seamline.domain.detectors import cycles, rules
 from seamline.domain.model import Finding, Kind, RuleMatch
+from seamline.domain.structure import Graph
 
 
 def finding(files: tuple[str, ...], factor: float) -> Finding:
@@ -91,7 +92,40 @@ def test_the_baseline_file_keeps_the_kind_and_reads_version_2(tmp_path: Path) ->
     version_2 = {"version": 2, "findings": {signal.fingerprint: [1.0, 2, [part_key("a -> b")]]}}
     Path(path).write_text(json.dumps(version_2), encoding="utf-8")
     assert new_or_worse([fact], baseline_file.read(path)) == []
-    assert new_or_worse([replace(fact, parts=("c -> d",))], baseline_file.read(path))  # parts still count
+    assert new_or_worse([replace(fact, parts=("c -> d",))], baseline_file.read(path)) == []  # parts were file imports
     version_1 = {"version": 1, "findings": {signal.fingerprint: 1.0}}
     Path(path).write_text(json.dumps(version_1), encoding="utf-8")
     assert new_or_worse([replace(fact, weight=9)], baseline_file.read(path)) == []
+
+
+def cycle(imports: list[tuple[str, str]]) -> Finding:
+    g = Graph()
+    for a, b in imports:
+        g.add(a, b)
+    [found] = cycles.detect(g, {f: f.split("/")[0] for pair in imports for f in pair})
+    return found
+
+
+def test_a_cycle_is_worse_only_when_it_is_harder_to_break() -> None:
+    """billing -> orders (2 imports) and orders -> billing (1 import, the cut). Another import along billing -> orders
+    leaves the cut as it was; one along the cut, or a new dependency between the modules, makes it harder to break."""
+    known = [("billing/b.ts", "orders/a.ts"), ("billing/c.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")]
+    baseline = snapshot([cycle(known)])
+    off_cut = cycle([*known, ("billing/d.ts", "orders/e.ts")])
+    swapped = cycle([*known[1:], ("billing/d.ts", "orders/e.ts")])
+    on_cut = cycle([*known, ("orders/e.ts", "billing/b.ts")])
+    assert new_or_worse([off_cut, swapped], baseline) == []
+    assert new_or_worse([on_cut], baseline) == [on_cut]
+    three = [("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "shop/s.ts"), ("shop/s.ts", "billing/b.ts")]
+    new_dependency = cycle([*three, ("orders/a.ts", "billing/c.ts")])
+    assert new_or_worse([new_dependency], snapshot([cycle(three)])) == [new_dependency]
+
+
+def test_a_baseline_before_version_4_knows_no_dependencies_of_a_cycle(tmp_path: Path) -> None:
+    """Up to version 3 a cycle's parts were its file imports: compared with dependencies, every one would look new."""
+    known = [("billing/b.ts", "orders/a.ts"), ("orders/a.ts", "billing/b.ts")]
+    before = cycle(known)
+    path = tmp_path / "baseline.json"
+    version_3 = {"version": 3, "findings": {before.fingerprint: [1.0, 2, "rule", [part_key("x -> y")]]}}
+    path.write_text(json.dumps(version_3), encoding="utf-8")
+    assert new_or_worse([before], baseline_file.read(str(path))) == []

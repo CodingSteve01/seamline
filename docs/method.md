@@ -174,11 +174,14 @@ resolution (below). Factors of signals are ranks within one repository, not prob
 ## Baseline
 
 A finding's fingerprint is the SHA-256 of its detector, sorted file paths and, for rules, the matched code. The
-baseline maps fingerprints to factor, weight, kind (fact or signal) and, for cycles, a ten-character key per file
-import inside it. A finding is new when its fingerprint is missing, and worse when its factor rose by at least 0.05,
-its weight grew, it holds a part the baseline does not know, or it was accepted as a signal and is a fact now: a
-cycle between the same modules is worse when it gains an import, also when one import was removed and another added,
-and when it no longer needs an inferred edge. Baselines written before the kind was stored (version 2) leave it
-unknown, so nothing escalates against them until the baseline is written again. A baseline is written only from a run over the whole
+baseline maps fingerprints to factor, weight, kind (fact or signal) and, for cycles, a ten-character key per
+dependency between its modules. A finding is new when its fingerprint is missing, and worse when its factor rose by
+at least 0.05, its weight grew, it holds a part the baseline does not know, or it was accepted as a signal and is a
+fact now. A cycle's weight is the number of imports its cut removes, so a cycle between the same modules is worse
+when it is harder to break: a new dependency between its modules, more imports along the cut, or no longer needing
+an inferred edge. Another import along a dependency the cut leaves alone is not worse: a branch that only works
+inside a cycle that is already there does not block. Baselines written before the kind was stored (version 2) leave
+it unknown, so nothing escalates against them until the baseline is written again; baselines before version 4 stored
+file imports as a cycle's parts, which are dropped on reading. A baseline is written only from a run over the whole
 repository. With a baseline the gate fails on new or worse facts (`--fail-on rule`); `--fail-on any` is the strict
 mode that fails on new signals too.
