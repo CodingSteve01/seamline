@@ -171,7 +171,7 @@ An update is a change of the pinned commit, together with the baseline it wrote.
         "hooks": [
           {
             "type": "command",
-            "command": "uvx --quiet --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@<commit>\" seamline --claude-hook",
+            "command": "uvx --quiet --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@<commit>\" python -m seamline --claude-hook",
             "timeout": 90
           }
         ]
@@ -180,6 +180,12 @@ An update is a change of the pinned commit, together with the baseline it wrote.
   }
 }
 ```
+
+`python -m seamline` instead of the `seamline` command: on Windows `uvx` would start a small `seamline.exe` launcher
+from its cache, and Smart App Control, Defender or AppLocker often refuse unsigned executables there. Python itself
+is the only program that has to start. The rule packs also need `ast-grep.exe`; if Windows refuses to start it,
+seamline says `rules not checked` on stderr and judges cycles and forbidden dependencies all the same. Running the
+rules too on such a machine needs ast-grep allowed by the security policy, or the same check on Linux or macOS (CI).
 
 Accept today's findings once, with the same detectors:
 

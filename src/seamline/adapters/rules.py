@@ -26,6 +26,10 @@ class RulesError(RuntimeError):
     pass
 
 
+class RulesUnavailableError(RulesError):
+    """ast-grep is installed but cannot start, typically Windows security refusing an unsigned executable."""
+
+
 def available_packs() -> list[str]:
     root = resources.files("seamline") / "packs"
     return sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith("_"))
@@ -64,7 +68,10 @@ def _scan(binary: str, config: Path, cwd: str, files: list[str]) -> list[RuleMat
     for start in range(0, len(files), CHUNK):
         command = [binary, "scan", "-c", str(config), "--json=stream", *files[start : start + CHUNK]]
         # Fixed argument list, no shell; exit code 1 only means "found error-level matches".
-        result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+        except OSError as error:
+            raise RulesUnavailableError(f"ast-grep could not start ({binary}): {error}") from error
         if result.returncode not in (0, 1):
             raise RulesError(f"ast-grep failed: {result.stderr.strip()[:500]}")
         for line in result.stdout.splitlines():

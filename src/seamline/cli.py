@@ -67,7 +67,10 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
     matches = []
     if "rules" in on and (settings.packs or settings.rules_dir):
         targets = [f.path for f in files if only is None or f.path in only]
-        matches = rules.run(repo, targets, settings.packs, settings.rules_dir)
+        try:
+            matches = rules.run(repo, targets, settings.packs, settings.rules_dir)
+        except rules.RulesUnavailableError as error:  # the other detectors still judge; say what was not checked
+            print(f"seamline: rules not checked: {error}", file=sys.stderr)
     maps = project.load(repo, settings.tsconfig, settings.aliases, settings.nuxt_dir)
     inputs = Inputs(str(Path(repo).resolve()), facts, files, matches, maps, frozenset(only or ()))
     return analyse(inputs, settings, policy)

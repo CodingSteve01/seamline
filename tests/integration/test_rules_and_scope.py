@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import shutil
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -187,7 +189,8 @@ def test_the_hook_names_the_import_that_closed_the_cycle(
     hook_input(monkeypatch, json.dumps({"tool_input": {"file_path": str(repo.root / "orders/list.ts")}}))
     assert main(["--repo", repo.path, "--claude-hook"]) == 2
     assert (
-        "closed by the edited file: orders -> billing (orders/list.ts -> billing/price.ts)" in capsys.readouterr().err
+        "imports of the edited files inside it: orders -> billing (orders/list.ts -> billing/price.ts)"
+        in capsys.readouterr().err
     )
 
 
@@ -347,3 +350,28 @@ def test_a_blocking_hook_message_puts_the_facts_first_and_marks_the_signals(
     assert "Dependency cycles" in facts
     assert "component-fetches-data" not in facts
     assert "component-fetches-data" in signals
+
+
+def test_an_ast_grep_that_cannot_start_skips_the_rules_only(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows security may refuse to start the unsigned ast-grep.exe: the other detectors still judge, and the
+    warning says what was not checked instead of a traceback that fails the gate."""
+
+    start = subprocess.run
+
+    def blocked(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:  # Any: run's own options
+        if command[0].endswith("ast-grep.exe"):
+            raise PermissionError("[WinError 1260] This program is blocked by group policy")
+        return start(command, **options)
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"C:/uv/Scripts/{name}.exe")
+    monkeypatch.setattr(subprocess, "run", blocked)
+    repo.write("seamline.toml", 'packs = ["vue-nuxt"]\nmodule_depth = 1\n')
+    repo.write("billing/price.ts", "import { list } from '../orders/list'\nexport const price = list\n")
+    repo.write("orders/list.ts", "import { price } from '../billing/price'\nexport const list = price\n")
+    repo.commit("init")
+    assert main(["--repo", repo.path, "--detectors", "rules,cycle", "--fail-on", "rule"]) == 1
+    err = capsys.readouterr().err
+    assert "rules not checked: ast-grep could not start" in err
+    assert "blocked by group policy" in err
