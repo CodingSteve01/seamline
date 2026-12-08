@@ -11,7 +11,7 @@ from itertools import combinations
 from seamline.domain.model import Commit
 from seamline.domain.paths import PathPolicy, area_of, is_test
 
-TICKET = re.compile(r"\b[A-Za-z]{2,6}-\d{3,}\b")  # PROJ-1240, vo-5075; three digits at least, so utf-16 is no ticket
+TICKET = re.compile(r"\b[A-Za-z]{2,6}-\d{3,}\b")  # PROJ-1240, abc-5075; three digits at least, so utf-16 is no ticket
 MIN_COMMITS_FOR_REPO = 300
 
 

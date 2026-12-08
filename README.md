@@ -28,7 +28,7 @@ Copied code (one piece of knowledge, several owners)
 - **Relative to your repository.** Factors are percentile ranks and confidence bounds within the repository, so there
   are no magic thresholds to tune per code base.
 - **Fast on large repositories.** The parsed history and the token fingerprints are cached outside the repository;
-  only new commits and changed files are read again. A repository with 20,000 commits and 16,000 source files takes
+  only new commits and changed files are read again. A repository with tens of thousands of commits and files takes
   about 40 seconds once, then 1.5 seconds.
 - **Ratchet.** With a baseline, only findings a change introduces or worsens are reported, so it can gate a pull
   request in a code base that is far from clean.
@@ -76,7 +76,7 @@ Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[ru
 Own rules: any ast-grep rule directory via `rules_dir`.
 
 How every number is computed, and why: [docs/method.md](docs/method.md).
-How precise the findings are on three production repositories, with runtime and memory:
+How findings are judged, the annotated synthetic cases and what the checks taught:
 [docs/validation.md](docs/validation.md).
 
 ## Configuration
@@ -155,7 +155,7 @@ follow under their own heading, marked as not blocking. For a cycle
 it names the edited file's own imports that close it. A new signal (rule of severity warning) is passed on as
 `additionalContext`, without blocking: the model judges whether it applies. With a baseline only
 new findings count, so old debt does not nag on every edit. If seamline fails or the file is not code, the hook
-stays silent: it never blocks work for its own sake. About 1.5 seconds on a repository with 16,000 files.
+stays silent: it never blocks work for its own sake. About 1.5 seconds on a large repository.
 
 `.claude/settings.json`, with the version pinned to a commit: `uvx` fetches it on the first edit (a few seconds) and
 runs it from its cache afterwards, offline too. Colleagues need [uv](https://docs.astral.sh/uv/) only. The command

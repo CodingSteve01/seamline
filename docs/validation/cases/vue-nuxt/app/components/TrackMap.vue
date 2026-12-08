@@ -3,10 +3,10 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ tourId: string }>()
+const props = defineProps<{ shipmentId: string }>()
 const track = ref(null)
 onMounted(async () => {
-  const response = await fetch('/api/tracks', { method: 'POST', body: JSON.stringify({ id: props.tourId }) })
+  const response = await fetch('/api/shipments', { method: 'POST', body: JSON.stringify({ id: props.shipmentId }) })
   track.value = await response.json()
 })
 </script>

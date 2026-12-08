@@ -20,7 +20,7 @@ WIDE = Settings(since="10 years ago")
 def history(repo: Repo) -> Repo:
     repo.touch("core/God.ts", lines=600)
     for i in range(12):
-        repo.commit(f"NA-10{i:02} page", "orders/Page.vue", "orders/usePage.ts")
+        repo.commit(f"PROJ-10{i:02} page", "orders/Page.vue", "orders/usePage.ts")
     for area in ("billing", "stock", "users", "reports"):
         for i in range(4):
             repo.commit(f"feat: {area} {i}", "core/God.ts", f"{area}/Feature.ts")

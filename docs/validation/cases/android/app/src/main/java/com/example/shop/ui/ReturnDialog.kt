@@ -2,12 +2,12 @@ package com.example.shop.ui
 
 import com.example.shop.App
 
-class LeaveDialog {
+class ReturnDialog {
     fun submit(request: Any, isNew: Boolean) {
         if (isNew) {
-            App.api.createLeave(request)
+            App.api.createReturn(request)
         } else {
-            App.api.updateLeave(request)
+            App.api.updateReturn(request)
         }
     }
 }
