@@ -1,0 +1,9 @@
+# seamline on its own source: architecture facts the branch adds, judged against .seamline/baseline.json by
+# scripts/check-seamline.sh (gate) and the Claude Code hook. Keys: README.md.
+#
+# seamline does not read Python imports yet: cycles and forbidden dependencies between the layers stay with
+# import-linter ([tool.importlinter] in pyproject.toml). The modules below mirror those layers, ready for the day the
+# import graph covers Python.
+since = "2 years ago"
+top = 10
+modules = ["src/seamline/domain/detectors/*", "src/seamline/*"]

@@ -7,6 +7,7 @@
       "Bash(uv run ruff:*)",
       "Bash(uv run mypy:*)",
       "Bash(uv run lint-imports:*)",
+      "Bash(bash scripts/check-seamline.sh:*)",
       "Bash(uv sync:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -20,7 +21,8 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited.sh", "timeout": 60 }
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lint-edited.sh", "timeout": 60 },
+          { "type": "command", "command": "uv run --frozen --quiet python -m seamline --claude-hook", "timeout": 90, "statusMessage": "seamline checks the architecture of the edited file" }
         ]
       }
     ]

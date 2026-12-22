@@ -83,6 +83,7 @@ else
     run_check lint - "${RUN[@]}" ruff check .
     run_check types - "${RUN[@]}" mypy
     run_check architecture - "${RUN[@]}" lint-imports
+    run_check seamline - bash scripts/check-seamline.sh --base-ref "$BASE_REF"
     run_check code-quality - "${RUN[@]}" python scripts/check_code_quality.py --base-ref "$MERGE_BASE"
     run_check deadcode - "${RUN[@]}" vulture
     run_check sh-syntax - sh_syntax

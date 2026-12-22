@@ -17,6 +17,7 @@ fails instead of being skipped.
 | lint | ruff: bugs, security, naming, complexity, arguments, statements, nesting | `[tool.ruff.lint]` |
 | types | `mypy --strict` over `src`, `tests`, `scripts` | `[tool.mypy]` |
 | architecture | import-linter contracts | `[tool.importlinter]`, see [architecture.md](architecture.md) |
+| seamline | seamline on its own source: rules, cycles and forbidden dependencies beyond the baseline | `seamline.toml`, `.seamline/baseline.json`, `scripts/check-seamline.sh` |
 | code-quality | file size, function length, duplicates, test obligation, on the diff only | `scripts/check_code_quality.py` |
 | deadcode | vulture | `[tool.vulture]` |
 | sh-syntax, actionlint, semgrep | shell scripts, workflows, security patterns on changed files | |
