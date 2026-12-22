@@ -69,8 +69,9 @@ Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[ru
 
 | Pack | Rules |
 |---|---|
-| `vue-nuxt` | state at module scope of a composable (error); component fetches data itself; business rule (status compare) in a component (warnings) |
-| `vue` | component fetches data itself; business rule in a component |
+| `vue-nuxt` | state at module scope of a composable (error); component fetches data itself; business rule (status compare) in a component; the `vue` anti-patterns below; client sends an object back with a new status; absolute URL past the BFF; BFF route decides a status, role or rounding; write call retried (warnings) |
+| `vue` | component fetches data itself; business rule in a component; composable returning more than 15 things; five boolean props or a `mode`/`variant` prop; event named after the click; watcher that only stores derived state; schema validation in a component; loading flag reset outside `finally` (warnings) |
+| `csharp` | money as `double`/`float`; domain class with a public settable `List`/`ICollection` (warnings) |
 | `android` | screen (Fragment, Activity, Dialog, Adapter) runs raw SQL (error); writes through a repository, DAO or API, or saves a model itself (warnings) |
 
 Own rules: any ast-grep rule directory via `rules_dir`.

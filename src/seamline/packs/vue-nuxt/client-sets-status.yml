@@ -1,0 +1,16 @@
+id: client-sets-status
+language: TypeScript
+severity: warning
+message: A write sends the whole object back with a new status. The client invents a state the server never confirmed; send an intent (a command such as submit) and take the server's answer.
+ignores: ["**/server/**"]
+rule:
+  kind: object
+  all:
+    - has: {kind: spread_element}
+    - has:
+        kind: pair
+        has: {field: key, regex: "^(status|state)$"}
+  inside:
+    stopBy: end
+    kind: call_expression
+    has: {field: function, regex: "^(\\$fetch|useFetch|useLazyFetch|fetch|\\$api|ofetch)$"}

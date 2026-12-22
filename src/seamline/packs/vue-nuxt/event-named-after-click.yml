@@ -1,0 +1,14 @@
+id: event-named-after-click
+language: TypeScript
+severity: warning
+message: An event is named after the gesture, not the intent. Name it after what the parent should do (submitOrder, editTiers), so the parent need not know which button was pressed. A plain click on a base component is fine.
+files: ["**/components/**"]
+rule:
+  any:
+    - kind: string
+    - kind: property_identifier
+  regex: "^['\"]?([A-Za-z]+([Cc]lick(ed)?|-click(ed)?)|on[A-Z][A-Za-z]*|handle[A-Z][A-Za-z]*|custom-?[Ee]vent|any-?[Aa]ction)['\"]?$"
+  inside:
+    stopBy: end
+    kind: call_expression
+    has: {field: function, regex: "^defineEmits$"}

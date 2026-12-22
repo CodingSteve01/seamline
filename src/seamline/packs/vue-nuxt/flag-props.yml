@@ -1,0 +1,22 @@
+id: flag-props
+language: TypeScript
+severity: warning
+message: A component switches its behaviour with five or more boolean props or a mode prop. Every new screen adds a flag and nobody knows which combinations work; keep a stable base and give each use its own small component or column definitions.
+files: ["**/components/**"]
+rule:
+  kind: object_type
+  inside:
+    kind: type_arguments
+    inside:
+      kind: call_expression
+      has: {field: function, regex: "^defineProps$"}
+  any:
+    - has:
+        kind: property_signature
+        has: {field: name, regex: "^(mode|variant)$"}
+    - has:
+        nthChild:
+          position: 5
+          ofRule:
+            kind: property_signature
+            has: {kind: type_annotation, regex: "^:\\s*boolean$"}

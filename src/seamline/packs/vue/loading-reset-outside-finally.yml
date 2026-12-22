@@ -1,0 +1,20 @@
+id: loading-reset-outside-finally
+language: TypeScript
+severity: warning
+message: A loading flag is reset after an await but not in finally. When the call throws, the flag stays on and the screen spins forever; reset it in finally.
+rule:
+  pattern: $FLAG.value = false
+  inside:
+    kind: expression_statement
+    follows:
+      stopBy: end
+      has: {stopBy: end, kind: await_expression}
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: finally_clause
+        - kind: catch_clause
+constraints:
+  FLAG:
+    regex: "^(is)?([Ll]oading|[Ss]aving|[Bb]usy|[Pp]ending|[Ss]ubmitting)$"

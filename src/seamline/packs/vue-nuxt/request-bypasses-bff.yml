@@ -1,0 +1,14 @@
+id: request-bypasses-bff
+language: TypeScript
+severity: warning
+message: The frontend calls an absolute URL directly. Requests go through the BFF (/api/...), which owns session, shape checks and the mapping to the backend.
+ignores: ["**/server/**"]
+rule:
+  kind: call_expression
+  all:
+    - has: {field: function, regex: "^(\\$fetch|useFetch|useLazyFetch|fetch|\\$api|ofetch)$"}
+    - has:
+        field: arguments
+        has:
+          nthChild: 1
+          regex: "^['\"`]https?://"

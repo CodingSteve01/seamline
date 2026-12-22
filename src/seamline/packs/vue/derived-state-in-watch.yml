@@ -1,0 +1,22 @@
+id: derived-state-in-watch
+language: TypeScript
+severity: warning
+message: A watcher only copies a value computed from its source into a ref. That is derived state kept by hand; use computed, so no change can forget to update it.
+rule:
+  any:
+    - pattern: watch($SRC, ($$$P) => { $Y.value = $E })
+    - pattern: watch($SRC, ($$$P) => { $Y.value = $E }, $OPT)
+    - pattern: watchEffect(() => { $Y.value = $E })
+constraints:
+  E:
+    not:
+      any:
+        - kind: number
+        - kind: string
+        - kind: "true"
+        - kind: "false"
+        - kind: "null"
+        - kind: undefined
+        - kind: array
+        - kind: object
+        - regex: "^undefined$"

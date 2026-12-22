@@ -142,6 +142,24 @@ any rule with its own `rules_dir`.
 It cannot tell a status of the domain from the result type of a dialog (`outcome.status === 'cancelled'`); that
 needs the types.
 
+The anti-pattern rules of `vue`, `vue-nuxt` and `csharp` are all warnings: each rests on a name, a count or a
+place, not on proof. What each one leaves out on purpose:
+
+| Rule | Finds | Does not find |
+|---|---|---|
+| `god-composable` | a `use*` function in `composables/` whose returned object has 16 or more entries (fixed, ast-grep has no parameters) | a return of a variable, entries added by spread count as one |
+| `flag-props` | `defineProps<{…}>` with five or more `boolean` props, or a prop named `mode` or `variant` | runtime props (`defineProps({ … })`), optional booleans typed as unions |
+| `event-named-after-click` | emit names like `buttonClicked`, `row-click`, `onAnyAction`, `handleX`, `customEvent` in `defineEmits` | a plain `click` (fine on a base button), names emitted without `defineEmits` |
+| `derived-state-in-watch` | `watch`/`watchEffect` whose callback is one `x.value = expr` | a reset to a literal (`page.value = 1`), callbacks with more than one statement |
+| `validation-in-component` | `.parse`/`.safeParse` on a `…Schema` or `z.…` in `components/` | `JSON.parse`, `Date.parse`, schemas under other names |
+| `loading-reset-outside-finally` | `loading`, `saving`, `busy`, `pending` (also `is…`) set to `false` after an `await` outside `finally` and `catch` | a reset in `catch` only (still wrong on success paths, but often deliberate), flags under other names |
+| `client-sets-status` | an object literal with a spread and a `status`/`state` key inside a fetch call | a body built in a variable first, a command body without spread |
+| `request-bypasses-bff` | an absolute `http(s)://` URL as first argument of a fetch call outside `server/` | URLs built from config (`${base}/orders`) |
+| `bff-decides-business-rule` | status, state or role compared to a string literal, or `Math.round`, under `server/api` or `server/routes` | numeric HTTP status codes (`res.status === 404`), rules hidden in helpers |
+| `write-retried` | a fetch call with method POST, PUT, PATCH or DELETE and `retry` other than `0` or `false` | retries set globally (`$fetch.create`) |
+| `money-as-floating-point` | a `double`/`float` property or field whose name contains Price, Amount, Total, Net, Gross, Discount, Cost, Fee, Tax, Vat, Balance or Sum | amounts under other names, a `Money` type that holds a double inside |
+| `aggregate-exposes-mutable-collection` | a public `List`/`IList`/`ICollection`/`Dictionary`/… property with a setter under `Domain`, `*.Domain`, `Entities` or `Aggregates` | getter-only collections that still hand out the mutable list, DTOs outside those folders (on purpose) |
+
 A second identical match in the same file is a finding of its own (its identity carries the count), so adding one
 is new against a baseline. A match that lies inside another match of the same rule on the same lines
 (`h.writableDatabase` inside `h.writableDatabase.execSQL(...)`) is the same violation seen by a second pattern and

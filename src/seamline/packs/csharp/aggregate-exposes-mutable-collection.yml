@@ -1,0 +1,15 @@
+id: aggregate-exposes-mutable-collection
+language: CSharp
+severity: warning
+message: A domain class exposes a mutable collection with a public setter. Anyone can replace or change the lines past the aggregate's rules; keep a private list, expose IReadOnlyList and change it through methods (AddLine, RemoveLine).
+files: ["**/Domain/**", "**/*.Domain/**", "**/Entities/**", "**/Aggregates/**"]
+rule:
+  kind: property_declaration
+  all:
+    - has: {kind: modifier, regex: "^public$"}
+    - has: {field: type, regex: "^(List|IList|ICollection|Collection|HashSet|ISet|Dictionary|IDictionary)<"}
+    - has:
+        kind: accessor_list
+        has:
+          kind: accessor_declaration
+          regex: "^set"

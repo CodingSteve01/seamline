@@ -1,0 +1,17 @@
+id: bff-decides-business-rule
+language: TypeScript
+severity: warning
+message: A server route of the BFF decides a business rule (a status or role, or rounds an amount). The BFF guards and bundles; the backend decides, so the rule has one owner.
+files: ["**/server/api/**", "**/server/routes/**"]
+rule:
+  any:
+    - pattern: $A.status === $LIT
+    - pattern: $A.status !== $LIT
+    - pattern: $A.state === $LIT
+    - pattern: $A.state !== $LIT
+    - pattern: $A.role === $LIT
+    - pattern: $A.role !== $LIT
+    - pattern: Math.round($$$)
+constraints:
+  LIT:
+    kind: string

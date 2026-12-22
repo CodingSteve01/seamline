@@ -14,6 +14,11 @@
   file shares.
 - **Baseline counts per file.** Findings of the new rules are counted per detector and files; a second one in a file
   the baseline holds is new, and so is a fact where it accepted fewer facts. Sources cache version 6.
+- **Anti-pattern rules.** Twelve warning rules for components cut wrong: god composable, flag props, events named
+  after the click, derived state in a watcher, validation in a component and a loading flag reset outside
+  `finally` (`vue`, `vue-nuxt`); client-invented status, requests past the BFF, business rules in the BFF and
+  retried writes (`vue-nuxt`); and a new `csharp` pack with money as floating point and aggregates that expose a
+  mutable collection. [docs/method.md](docs/method.md) lists what each one leaves out.
 
 ## 0.2.0 (2026-12-07)
 
