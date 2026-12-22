@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-labelledby="t d">
+  <title id="t">seamline stops a dependency cycle while Claude Code writes it</title>
+  <desc id="d">Claude edits invoice.ts and imports orders from billing. The seamline hook reports a new cycle between the modules billing and orders and names the import that closes it. Claude moves the function into orders; the hook stays silent.</desc>
+  <style>
+    .bg { fill: #ffffff; } .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .txt { fill: #1f2328; } .muted { fill: #59636e; } .code { fill: #0550ae; }
+    .bad { fill: #cf222e; } .good { fill: #1a7f37; } .badline { stroke: #cf222e; } .line { stroke: #8c959f; }
+    .box { fill: #ffffff; stroke: #8c959f; } .claude { fill: #bc4c00; }
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+    .sans { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; } .panel { fill: #161b22; stroke: #30363d; }
+      .txt { fill: #e6edf3; } .muted { fill: #9198a1; } .code { fill: #79c0ff; }
+      .bad { fill: #ff7b72; } .good { fill: #3fb950; } .badline { stroke: #ff7b72; } .line { stroke: #6e7681; }
+      .box { fill: #0d1117; stroke: #6e7681; } .claude { fill: #f0883e; }
+    }
+  </style>
+  <rect class="bg" width="880" height="340" rx="10"/>
+  <rect class="panel" x="16" y="16" width="580" height="308" rx="8"/>
+
+  <text x="36" y="48" class="claude">● Claude</text>
+  <text x="116" y="48" class="txt">Edit src/billing/invoice.ts</text>
+  <text x="116" y="68" class="good">+ import type { Order } from '../orders/order'</text>
+  <text x="116" y="88" class="good">+ export const invoiceFor = (o: Order) =&gt; …</text>
+
+  <text x="36" y="124" class="bad">✖ seamline</text>
+  <text x="124" y="124" class="txt">this edit adds an architecture violation.</text>
+  <text x="124" y="144" class="txt">Dependency cycles between modules: 1</text>
+  <text x="124" y="164" class="muted">  2 modules in src: billing, orders</text>
+  <text x="124" y="184" class="muted">  cut that removes every cycle (1 imports):</text>
+  <text x="124" y="204" class="code">    src/billing/invoice.ts -&gt; src/orders/order.ts</text>
+
+  <text x="36" y="240" class="claude">● Claude</text>
+  <text x="116" y="240" class="txt">Moves invoiceFor into src/orders/order.ts,</text>
+  <text x="116" y="260" class="txt">drops the import from billing.</text>
+
+  <text x="36" y="296" class="good">✔ seamline</text>
+  <text x="124" y="296" class="muted">silent: nothing new, Claude carries on</text>
+
+  <g class="sans">
+    <text x="738" y="44" text-anchor="middle" class="muted sans" style="font-size:12px">module graph</text>
+    <rect class="box" x="668" y="64" width="140" height="44" rx="6"/>
+    <text x="738" y="91" text-anchor="middle" class="txt">orders</text>
+    <rect class="box" x="668" y="214" width="140" height="44" rx="6"/>
+    <text x="738" y="241" text-anchor="middle" class="txt">billing</text>
+
+    <line class="line" x1="708" y1="108" x2="708" y2="206" stroke-width="2"/>
+    <path class="line" d="M702 200 L708 212 L714 200" fill="none" stroke-width="2"/>
+    <text x="700" y="164" text-anchor="end" class="muted" style="font-size:11px">uses</text>
+
+    <line class="badline" x1="768" y1="214" x2="768" y2="116" stroke-width="2" stroke-dasharray="6 4"/>
+    <path class="badline" d="M762 122 L768 110 L774 122" fill="none" stroke-width="2"/>
+    <text x="778" y="158" class="bad" style="font-size:11px">new import</text>
+    <text x="778" y="174" class="bad" style="font-size:11px">closes a cycle</text>
+    <text x="738" y="292" text-anchor="middle" class="muted" style="font-size:11px">blocked before review sees it</text>
+  </g>
+</svg>
