@@ -82,8 +82,8 @@ reader is one module per language (`domain/languages/`), so TypeScript, Vue and 
 |---|---|---|
 | **Duplicate** (`duplicate`) | equal or near-equal code blocks in two files, also edited copies | one owner for the rule (DRY) |
 | **Sibling override** (`sibling-override`) | the same override body in two or more subclasses of one base | move it into the base class |
-| **Sibling classes** (`sibling-classes`) | two subclasses of one base whose members are mostly the same code | an intermediate base class |
-| **Static collaborator** (`static-collaborator`) | a static method that takes a service, repository, calculator or provider | inject it into an instance (DIP) |
+| **Sibling classes** (`sibling-classes`) | two subclasses of one base whose members are mostly the same code | an intermediate base class or a shared component |
+| **Static collaborator** (`static-collaborator`) | a static method that takes a service, repository, calculator or provider | where callers repeat it, an instance with the service injected (DIP) |
 
 All four are signals by default and count per file against a baseline: a second finding in a file the baseline
 already holds is new.

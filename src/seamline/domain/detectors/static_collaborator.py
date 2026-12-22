@@ -1,4 +1,4 @@
-"""A static method that takes a service as a parameter: the collaborator is a dependency in disguise."""
+"""A static method that takes a service as a parameter: every caller has to fetch and pass the collaborator."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from seamline.domain.model import Finding, kind_of
-from seamline.domain.outline import Outline, Param
+from seamline.domain.outline import Member, Outline, Param
 
 NAME = "static-collaborator"
-PRINCIPLE = "A collaborator passed to a static helper hides a dependency: inject it into an instance (DIP)"
+PRINCIPLE = (
+    "A static helper that takes a service makes every caller fetch and pass it. Method injection is legitimate;"
+    " where callers repeat that, an instance with the service injected keeps it in one place (DIP)"
+)
 GENERIC = re.compile(r"<.*>")
 
 
@@ -39,9 +42,14 @@ def detect(outlines: Mapping[str, Outline], rule: StaticCollaboratorRule) -> lis
             evidence = {"method": f"{declared.name}.{member.name}", "parameter": f"{taken.type} {taken.name}"}
             findings.append(Finding(
                 NAME, (path,), 1.0, PRINCIPLE, evidence, kind_of(rule.severity), line=member.line,
-                identity=f"{declared.name}.{member.name}", counted=True,
+                identity=f"{declared.name}.{_signature(member)}", counted=True,
             ))  # fmt: skip
     return findings
+
+
+def _signature(member: Member) -> str:
+    """Overloads are different methods: two of them taking a collaborator are two findings."""
+    return f"{member.name}({','.join(p.type for p in member.params)})"
 
 
 def _collaborator(param: Param, rule: StaticCollaboratorRule) -> bool:

@@ -77,8 +77,8 @@ def test_static_methods_that_take_a_collaborator_are_found() -> None:
         outlines({"pricing/PriceHelper.cs": STATIC_HELPERS}), static_collaborator.StaticCollaboratorRule()
     )
     assert [(f.identity, f.line, f.evidence["parameter"]) for f in found] == [
-        ("PriceHelper.PriceLines", 5, "ITaxCalculator taxes"),
-        ("PriceHelper.Ship", 17, "IShippingService? shipping"),
+        ("PriceHelper.PriceLines(Order,ITaxCalculator,int)", 5, "ITaxCalculator taxes"),
+        ("PriceHelper.Ship(Order,IShippingService?,IList<IOrderService>)", 17, "IShippingService? shipping"),
     ]
     assert found[0].files == ("pricing/PriceHelper.cs",)
     assert "inject" in found[0].principle
@@ -87,7 +87,7 @@ def test_static_methods_that_take_a_collaborator_are_found() -> None:
 def test_collaborator_patterns_and_exclusions_are_configurable() -> None:
     rule = static_collaborator.StaticCollaboratorRule(types=("I*Provider",), exclude=())
     found = static_collaborator.detect(outlines({"p.cs": STATIC_HELPERS}), rule)
-    assert [f.identity for f in found] == ["PriceHelper.Format"]
+    assert [f.evidence["method"] for f in found] == ["PriceHelper.Format"]
 
 
 def test_a_group_of_near_identical_siblings_is_one_finding() -> None:
@@ -104,3 +104,19 @@ def test_a_sibling_with_a_quarter_of_its_own_code_is_still_near_identical() -> N
     files = {**EXPORTERS, "export/MusicOrderExporter.cs": exporter("Music", extra=own)}
     [found] = sibling_classes.detect(outlines(files), sibling_classes.SiblingClassesRule())
     assert 0.7 <= found.factor < 0.8
+
+
+def test_bases_of_the_same_name_in_different_namespaces_make_no_siblings() -> None:
+    """Sales.Base and Billing.Base are two classes: their subclasses share no base to move an override into."""
+    body = "{ public override void Handle(Order order) { " + "Log(order.Id); Audit(order.Total); " * 10 + "} }"
+    files = {
+        "sales/Base.cs": "namespace Sales; public abstract class Base { public abstract void Handle(Order order); }",
+        "billing/Base.cs": "namespace Billing { public abstract class Base { public abstract void Handle(Order o); } }",
+        "sales/SalesHandler.cs": "namespace Sales; public class SalesHandler : Base " + body,
+        "billing/BillingHandler.cs": "namespace Billing; public class BillingHandler : Base " + body,
+    }
+    assert sibling_overrides.detect(outlines(files), sibling_overrides.SiblingOverrideRule()) == []
+    assert sibling_classes.detect(outlines(files), sibling_classes.SiblingClassesRule()) == []
+    same = {**files, "billing/Base.cs": files["billing/Base.cs"].replace("Billing", "Sales")}
+    same["billing/BillingHandler.cs"] = same["billing/BillingHandler.cs"].replace("Billing;", "Sales;")
+    assert sibling_overrides.detect(outlines(same), sibling_overrides.SiblingOverrideRule()) != []

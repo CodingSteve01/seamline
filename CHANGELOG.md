@@ -13,7 +13,7 @@
   headers are no copy, near-identical siblings are reported once per group, and a hook only indexes what the edited
   file shares.
 - **Baseline counts per file.** Findings of the new rules are counted per detector and files; a second one in a file
-  the baseline holds is new. Sources cache version 5.
+  the baseline holds is new, and so is a fact where it accepted fewer facts. Sources cache version 6.
 
 ## 0.2.0 (2026-12-07)
 

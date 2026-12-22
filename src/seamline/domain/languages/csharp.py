@@ -81,6 +81,7 @@ class _Walker:
         self.toks = toks
         self.pairs = pairs
         self.types: list[TypeDecl] = []
+        self.namespace = ""
 
     def region(self, start: int, stop: int, owner: str | None) -> list[Member]:
         """The declarations between start and stop; `owner` is the type whose body this is, None outside types."""
@@ -128,8 +129,8 @@ class _Walker:
     def _declaration(self, top: list[int], body: tuple[int, int] | None, owner: str | None) -> list[Member]:
         texts = [self.toks[i].text for i in top]
         if not texts or texts[0] in ("using", "extern", "namespace", "delegate", "=", "global"):
-            if texts and texts[0] == "namespace" and body:
-                self.region(body[0], body[1], None)
+            if texts and texts[0] == "namespace":
+                self._namespace("".join(texts[1:]), body)
             return []
         keyword = next((i for i, t in enumerate(texts) if t in TYPE_KEYWORDS), None)
         if keyword is not None and "(" not in texts[:keyword]:
@@ -138,6 +139,15 @@ class _Walker:
         if owner is None:
             return []
         return [self._member(top, texts, body, owner)]
+
+    def _namespace(self, name: str, body: tuple[int, int] | None) -> None:
+        """A block namespace holds its body; a file-scoped one (`namespace Shop;`) the rest of the file."""
+        if body is None:
+            self.namespace = name
+            return
+        outer, self.namespace = self.namespace, name if not self.namespace else f"{self.namespace}.{name}"
+        self.region(body[0], body[1], None)
+        self.namespace = outer
 
     def _type(self, top: list[int], keyword: int, body: tuple[int, int] | None) -> None:
         texts = [self.toks[i].text for i in top]
@@ -151,10 +161,11 @@ class _Walker:
         index = len(self.types)
         modifiers = frozenset(texts[:keyword]) & MODIFIERS
         kind = texts[keyword]
-        self.types.append(TypeDecl(name, kind, bases, modifiers, self.toks[top[min(at, len(top) - 1)]].line))
+        line = self.toks[top[min(at, len(top) - 1)]].line
+        self.types.append(TypeDecl(name, kind, bases, modifiers, line, namespace=self.namespace))
         if body and kind != "enum":
             members = tuple(self.region(body[0], body[1], name))
-            self.types[index] = TypeDecl(name, kind, bases, modifiers, self.types[index].line, members)
+            self.types[index] = TypeDecl(name, kind, bases, modifiers, line, members, self.namespace)
 
     def _member(self, top: list[int], texts: list[str], body: tuple[int, int] | None, owner: str) -> Member:
         modifiers = frozenset(texts) & MODIFIERS

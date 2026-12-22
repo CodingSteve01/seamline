@@ -20,7 +20,7 @@ from seamline.domain.symbols import Symbols, extract
 from seamline.domain.tokens import fingerprints
 
 MAX_BYTES = 1_000_000  # larger files are data or bundles, not code anyone wrote
-CACHE_VERSION = 5  # raise when a cached row would no longer match what the code computes
+CACHE_VERSION = 6  # raise when a cached row would no longer match what the code computes
 
 
 def load(repo: str, policy: PathPolicy) -> list[SourceFile]:
@@ -98,7 +98,7 @@ def reader(repo: str) -> Callable[[str], str]:
 def _outline_row(outline: Outline) -> list[Any]:
     """Compact rows: the cache holds one per file of the repository."""
     return [
-        [t.name, t.kind, list(t.bases), sorted(t.modifiers), t.line, [_member_row(m) for m in t.members]]
+        [t.name, t.kind, list(t.bases), sorted(t.modifiers), t.line, [_member_row(m) for m in t.members], t.namespace]
         for t in outline.types
     ]
 
@@ -110,8 +110,8 @@ def _member_row(m: Member) -> list[Any]:
 
 def _outline(rows: list[Any]) -> Outline:
     return Outline(tuple(
-        TypeDecl(name, kind, tuple(bases), frozenset(mods), line, tuple(_member(m) for m in members))
-        for name, kind, bases, mods, line, members in rows
+        TypeDecl(name, kind, tuple(bases), frozenset(mods), line, tuple(_member(m) for m in members), namespace)
+        for name, kind, bases, mods, line, members, namespace in rows
     ))  # fmt: skip
 
 

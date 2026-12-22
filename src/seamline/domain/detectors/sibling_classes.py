@@ -10,7 +10,10 @@ from seamline.domain.model import EvidenceValue, Finding, kind_of
 from seamline.domain.outline import Member, Outline, TypeDecl, subclasses
 
 NAME = "sibling-classes"
-PRINCIPLE = "Near-identical sibling classes want a shared intermediate base class (DRY, Extract Superclass)"
+PRINCIPLE = (
+    "Near-identical sibling classes repeat one design: move the shared code into an intermediate base class"
+    " or a component they both use (DRY, Extract Superclass or composition)"
+)
 
 
 @dataclass(frozen=True)

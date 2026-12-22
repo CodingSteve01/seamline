@@ -163,14 +163,17 @@ made equal (the *shape*). The outline is cached with the sources, keyed by blob.
   files and its share of equal tokens reaches `similarity`. With `focus` (a hook or a change) only pairs that involve
   a focus file are aligned, which keeps the hook fast. Identity: the digests of both fragments, so moving the code
   keeps it.
-- **Sibling override.** Subclasses are grouped by their first base that the repository declares as a class. An
+- **Sibling override.** Subclasses are grouped by their first base that the repository declares as a class. A base
+  name that classes in two namespaces declare is left out: the name alone does not say which one a subclass means. An
   override with at least `min_tokens` whose exact digest repeats in two or more siblings is one finding.
 - **Sibling classes.** Two siblings are compared member by member (kind, name, parameter count); a member is equal
   when its digest or its shape is. The share is equal tokens over all tokens of both classes. Siblings that are
   near-identical to each other, directly or through a third, form one group and one finding; its factor is the
   lowest share of a pair inside it.
 - **Static collaborator.** A static method with a parameter whose simple type name (generics, `?` and namespace
-  removed) matches `types` and not `exclude`. The receiver of an extension method is not a collaborator.
+  removed) matches `types` and not `exclude`. The receiver of an extension method is not a collaborator. Identity:
+  class, method and parameter types, so overloads are separate findings. Method injection is legitimate; the finding
+  asks whether callers repeat fetching the service, not whether the parameter is wrong.
 
 ## Facts and signals
 
@@ -190,8 +193,8 @@ resolution (below). Factors of signals are ranks within one repository, not prob
   edges the `ProjectReference`s forbid are dropped. Measured on a solution with 14,000 C# files against its project
   references: no impossible edge, about 96 % of the used references found. Not seen: extension methods, reflection,
   assembly scanning. A property named like a type in a visible namespace can add an edge that is not there.
-- **Cross-file rules read declarations, not types.** A base class is matched by its simple name; two classes of the
-  same name in different namespaces fall into one group. Partial classes are judged per file.
+- **Cross-file rules read declarations, not types.** A base class is matched by its simple name; a name that classes
+  in two namespaces declare is skipped rather than guessed. Partial classes are judged per file.
 - **Clones compare whole files.** Two equal methods in otherwise different large files stay below the threshold.
 - **`--staged`** judges the staged files as they are on disk, including unstaged edits to them.
 - **The cut is greedy.** It breaks every cycle of the component, but a cleverer choice can need fewer imports; it
@@ -209,6 +212,12 @@ when it is harder to break: a new dependency between its modules, a costlier cut
 inferred edge. Another import along a dependency the cut leaves alone is not worse, nor is a cut that moves to
 another dependency at the same cost: a branch that only works inside a cycle that is already there does not block.
 The cut is greedy (above), so its cost is an upper bound; it is computed the same way on both sides.
+
+The cross-file rules are **counted**: an edit can change a finding's identity (a renamed method, an edited copy)
+without adding anything. The baseline also stores, per detector and set of files, how many such findings it accepted
+and how many of them were facts. A counted finding with an unknown fingerprint is new only when its group now has
+more findings, or more facts, than accepted; so a renamed signal that became a fact is worse, as it would be under its
+old identity. A fingerprint found more often than once is new from its second occurrence on when the count rose.
 
 Baselines written before the kind was stored (version 2) leave it unknown, so nothing escalates against them until
 the baseline is written again. Baselines before version 4 stored a cycle's file imports and their count, neither its

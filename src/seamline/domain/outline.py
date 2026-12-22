@@ -37,6 +37,7 @@ class TypeDecl:
     modifiers: frozenset[str]
     line: int
     members: tuple[Member, ...] = ()
+    namespace: str = ""  # as declared around it, "" for the global namespace
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,15 @@ NO_OUTLINE = Outline()
 
 def subclasses(outlines: Mapping[str, Outline]) -> dict[str, list[tuple[str, TypeDecl]]]:
     """Classes by the class they derive from, for bases this repository declares as a class: an interface or a
-    framework base says nothing about shared code. Sorted by path, then name, so findings are stable."""
-    declared = {t.name for o in outlines.values() for t in o.types if t.kind == "class"}
+    framework base says nothing about shared code. A base name that classes in two namespaces declare is left out:
+    without resolving the name, two subclasses may derive from different classes. Sorted by path, then name, so
+    findings are stable."""
+    namespaces: dict[str, set[str]] = {}
+    for o in outlines.values():
+        for t in o.types:
+            if t.kind == "class":
+                namespaces.setdefault(t.name, set()).add(t.namespace)
+    declared = {name for name, spaces in namespaces.items() if len(spaces) == 1}
     groups: dict[str, list[tuple[str, TypeDecl]]] = {}
     for path in sorted(outlines):
         for declared_type in outlines[path].types:

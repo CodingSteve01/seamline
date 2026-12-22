@@ -34,16 +34,22 @@ def new_or_worse(
 
     A counted finding the baseline does not know is new only when its detector now has more findings on the same
     files than the baseline accepted: an edit that changes its identity (a renamed method, an edited copy) adds
-    nothing, a second one in the same file does."""
+    nothing, a second one in the same file does, and so does a fact where the baseline counted fewer facts: a
+    renamed signal that became a fact is worse, as it is under its old identity."""
     found = list(findings)
     now = counts(found)
     known = accepted_counts or {}
-    return [
-        f
-        for f in found
-        if (f.fingerprint not in baseline and not (f.counted and now[group_key(f)] <= known.get(group_key(f), 0)))
-        or (f.fingerprint in baseline and not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]))
-    ]
+    seen: set[str] = set()
+    result = []
+    for f in found:
+        again = f.counted and f.fingerprint in seen  # the baseline accepts a fingerprint once, a count says how often
+        seen.add(f.fingerprint)
+        if f.fingerprint in baseline and not again:
+            if not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]):
+                result.append(f)
+        elif not f.counted or any(now[k] > known.get(k, 0) for k in _count_keys(f)):
+            result.append(f)
+    return result
 
 
 def group_key(finding: Finding) -> str:
@@ -52,12 +58,21 @@ def group_key(finding: Finding) -> str:
 
 
 def counts(findings: Iterable[Finding]) -> dict[str, int]:
-    """How many counted findings each detector has on each set of files, by group_key."""
+    """How many counted findings each detector has on each set of files, by group_key, and how many of them are
+    facts, by the same key with FACTS appended."""
     result: dict[str, int] = {}
     for f in findings:
-        if f.counted:
-            result[group_key(f)] = result.get(group_key(f), 0) + 1
+        for key in _count_keys(f) if f.counted else ():
+            result[key] = result.get(key, 0) + 1
     return dict(sorted(result.items()))
+
+
+FACTS = ":fact"
+
+
+def _count_keys(finding: Finding) -> tuple[str, ...]:
+    key = group_key(finding)
+    return (key, key + FACTS) if finding.kind is Kind.RULE else (key,)
 
 
 def unjudged(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:

@@ -19,8 +19,8 @@ TITLES = {
     "misplaced": "Files that work mostly with another module (scattered feature)",
     "duplicate": "Copied code blocks, also edited copies (one rule, several owners)",
     "sibling-override": "The same override in sibling classes (belongs in the base class)",
-    "sibling-classes": "Near-identical sibling classes (want a shared intermediate base)",
-    "static-collaborator": "Static helpers that take a service (a dependency in disguise)",
+    "sibling-classes": "Near-identical sibling classes (shared code wants one place)",
+    "static-collaborator": "Static helpers that take a service (every caller passes it)",
 }
 CROSS_FILE = frozenset({"duplicate", "sibling-override", "sibling-classes", "static-collaborator"})
 
