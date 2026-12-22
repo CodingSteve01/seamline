@@ -1,0 +1,18 @@
+id: money-as-floating-point
+language: CSharp
+severity: warning
+message: An amount of money is a double or float. Binary floating point cannot hold 0.10 exactly and rounding errors add up over lines and totals; use decimal (or a Money value object).
+rule:
+  any:
+    - kind: property_declaration
+      all:
+        - has: {field: type, regex: "^(double|float|Double|Single)\\??$"}
+        - has: {field: name, regex: "(Price|Amount|Total|Net|Gross|Discount|Cost|Fee|Tax|Vat|Balance|Sum)"}
+    - kind: field_declaration
+      has:
+        kind: variable_declaration
+        all:
+          - has: {field: type, regex: "^(double|float|Double|Single)\\??$"}
+          - has:
+              kind: variable_declarator
+              regex: "^_?(?i:[a-z]*(price|amount|total|net|gross|discount|cost|fee|tax|vat|balance|sum))"

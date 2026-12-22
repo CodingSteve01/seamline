@@ -1,0 +1,28 @@
+id: god-composable
+language: TypeScript
+severity: warning
+message: A composable returns more than 15 things. That is a page moved into a function, not a separation; cut it by use case (load, edit, run a workflow, filter).
+files: ["**/composables/**"]
+rule:
+  kind: return_statement
+  inside:
+    kind: statement_block
+    inside:
+      any:
+        - kind: function_declaration
+          has: {field: name, regex: "^use[A-Z0-9]"}
+        - kind: arrow_function
+          inside: {kind: variable_declarator, has: {field: name, regex: "^use[A-Z0-9]"}}
+        - kind: function_expression
+          inside: {kind: variable_declarator, has: {field: name, regex: "^use[A-Z0-9]"}}
+  has:
+    kind: object
+    has:
+      nthChild:
+        position: 16
+        ofRule:
+          any:
+            - kind: pair
+            - kind: shorthand_property_identifier
+            - kind: method_definition
+            - kind: spread_element

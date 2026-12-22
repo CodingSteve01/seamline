@@ -83,7 +83,7 @@ def test_unknown_pack_and_bad_config_are_reported_as_errors(repo: Repo, capsys: 
 
 
 def test_packs_ship_with_the_package() -> None:
-    assert {"android", "vue", "vue-nuxt"} <= set(rules.available_packs())
+    assert {"android", "csharp", "vue", "vue-nuxt"} <= set(rules.available_packs())
 
 
 def test_tsconfig_paths_and_nuxt_maps_resolve_to_repository_files(tmp_path: Path) -> None:

@@ -1,0 +1,22 @@
+id: write-retried
+language: TypeScript
+severity: warning
+message: A write call is retried automatically. When the first attempt reached the server and only the answer got lost, the retry runs the command twice; retry reads only, or make the write idempotent.
+rule:
+  kind: object
+  all:
+    - has:
+        kind: pair
+        all:
+          - has: {field: key, regex: "^method$"}
+          - has: {field: value, regex: "^['\"`](?i:post|put|patch|delete)['\"`]$"}
+    - has:
+        kind: pair
+        has: {field: key, regex: "^retry$"}
+        not:
+          has: {field: value, regex: "^(0|false)$"}
+  inside:
+    kind: arguments
+    inside:
+      kind: call_expression
+      has: {field: function, regex: "^(\\$fetch|useFetch|useLazyFetch|\\$api|ofetch)$"}

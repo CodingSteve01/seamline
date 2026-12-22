@@ -1,0 +1,13 @@
+id: validation-in-component
+language: TypeScript
+severity: warning
+message: A component validates with a schema itself. Validate at the boundaries (form submit, API client, server route) and pass typed data down.
+files: ["**/components/**"]
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: member_expression
+    all:
+      - has: {field: property, regex: "^(parse|safeParse|parseAsync|safeParseAsync)$"}
+      - has: {field: object, regex: "([Ss]chema$|^z\\.)"}
