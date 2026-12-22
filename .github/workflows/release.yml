@@ -1,5 +1,5 @@
 # A merged version bump becomes a release: tag vX.Y.Z on that commit and the CHANGELOG section as its notes.
-# Projects that pin seamline follow these tags (renovate-preset.json), not every commit on main. A tag that exists is
+# Projects that pin seamline follow these tags (.github/actions/bump-pin), not every commit on main. A tag that exists is
 # never moved: a version that was released once stays that commit.
 name: Release
 

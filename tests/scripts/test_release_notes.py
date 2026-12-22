@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -57,42 +56,3 @@ def test_refuses_a_half_made_release(pyproject: str, init: str, changelog: str, 
 def test_the_repository_describes_one_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert notes.main(["--tag"]) == 0
     assert re.fullmatch(r"v\d+\.\d+\.\d+\n", capsys.readouterr().out)
-
-
-PRESET = json.loads((ROOT / "renovate-preset.json").read_text(encoding="utf-8"))
-PATTERN = PRESET["customManagers"][0]["matchStrings"][0]
-SHA = "76494da970ed70e1970a3116d2b7ee5ca1905458"
-
-
-def renovate_regex(pattern: str) -> re.Pattern[str]:
-    """Renovate writes named groups as (?<name>...), Python as (?P<name>...)."""
-    return re.compile(pattern.replace("(?<", "(?P<"))
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        # .claude/settings.json: the JSON string escapes the quotes
-        f'"command": "uvx --quiet --from \\"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@{SHA}\\"'
-        ' python -m seamline --claude-hook # v0.2.0",',
-        # a shell script or a workflow step
-        f'uvx --from "seamline @ git+https://github.com/CodingSteve01/seamline@{SHA}" seamline --staged  # v0.2.0',
-    ],
-)
-def test_the_preset_finds_a_pin_and_its_release(line: str) -> None:
-    match = renovate_regex(PATTERN).search(line)
-    assert match
-    assert match.group("currentDigest") == SHA
-    assert match.group("currentValue") == "v0.2.0"
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        f'"command": "uvx --from \\"seamline @ git+https://github.com/CodingSteve01/seamline@{SHA}\\" seamline",',
-        'uvx --from "seamline @ git+https://github.com/CodingSteve01/seamline@abc123" seamline  # v0.2.0',
-        f"git+https://github.com/CodingSteve01/seamline@{SHA}\n# v0.2.0",
-    ],
-)
-def test_the_preset_leaves_a_pin_without_its_release_alone(line: str) -> None:
-    assert not renovate_regex(PATTERN).search(line)
