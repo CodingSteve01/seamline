@@ -37,11 +37,22 @@ def _accepted(value: object) -> Accepted:
     return Accepted(factor, weight, parts, kind)
 
 
-def write(path: str, snapshot: Mapping[str, Accepted]) -> None:
+def read_counts(path: str) -> dict[str, int]:
+    """Counted findings per detector and files (domain.baseline.counts); a file without them accepted none."""
+    file = Path(path)
+    if not file.exists():
+        return {}
+    data = json.loads(file.read_text(encoding="utf-8"))
+    return {str(k): int(v) for k, v in data.get("groups", {}).items()}
+
+
+def write(path: str, snapshot: Mapping[str, Accepted], counts: Mapping[str, int] | None = None) -> None:
     file = Path(path)
     file.parent.mkdir(parents=True, exist_ok=True)
-    rows = {k: _row(v) for k, v in snapshot.items()}
-    file.write_text(json.dumps({"version": VERSION, "findings": rows}, indent=1) + "\n", encoding="utf-8")
+    data: dict[str, object] = {"version": VERSION, "findings": {k: _row(v) for k, v in snapshot.items()}}
+    if counts:
+        data["groups"] = dict(counts)
+    file.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
 
 
 def _row(accepted: Accepted) -> list[object]:

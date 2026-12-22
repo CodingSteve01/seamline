@@ -3,7 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from seamline.adapters import baseline_file
-from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot, unjudged
+from seamline.domain.baseline import Accepted, counts, new_or_worse, part_key, snapshot, unjudged
 from seamline.domain.detectors import cycles, rules
 from seamline.domain.model import Finding, Kind, RuleMatch
 from seamline.domain.structure import Graph
@@ -183,3 +183,28 @@ def test_a_new_sub_cycle_between_the_same_modules_is_worse() -> None:
     sub_cycle = cycle([*three, ("billing/c.ts", "shop/t.ts")])
     assert sub_cycle.files == cycle(three).files
     assert new_or_worse([sub_cycle], snapshot([cycle(three)])) == [sub_cycle]
+
+
+def counted(identity: str, files: tuple[str, ...] = ("shop/Prices.cs",)) -> Finding:
+    return Finding("static-collaborator", files, 1.0, "p", {}, identity=identity, counted=True)
+
+
+def test_a_counted_finding_whose_identity_changed_is_not_new() -> None:
+    """Renaming the helper changes its identity, not the number of collaborators taken statically in the file."""
+    before = [counted("Prices.Total")]
+    assert new_or_worse([counted("Prices.Sum")], snapshot(before), counts(before)) == []
+
+
+def test_a_second_counted_finding_in_an_accepted_file_is_new() -> None:
+    before = [counted("Prices.Total")]
+    second = counted("Prices.Net")
+    assert new_or_worse([counted("Prices.Total"), second], snapshot(before), counts(before)) == [second]
+    assert new_or_worse([counted("Prices.Net", ("shop/Other.cs",))], snapshot(before), counts(before)) != []
+
+
+def test_counts_are_written_and_read_with_the_baseline(tmp_path: Path) -> None:
+    file = str(tmp_path / "baseline.json")
+    found = [counted("Prices.Total"), counted("Prices.Net"), finding(("a", "b"), 0.5)]
+    baseline_file.write(file, snapshot(found), counts(found))
+    assert baseline_file.read_counts(file) == counts(found)
+    assert list(counts(found).values()) == [2]

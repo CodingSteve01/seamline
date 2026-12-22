@@ -5,9 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from seamline.domain.detectors.duplicates import DuplicateRule
 from seamline.domain.detectors.forbidden import Forbid
+from seamline.domain.detectors.sibling_classes import SiblingClassesRule
+from seamline.domain.detectors.sibling_overrides import SiblingOverrideRule
+from seamline.domain.detectors.static_collaborator import StaticCollaboratorRule
 
-ALL_DETECTORS = ("god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules")
+ALL_DETECTORS = (
+    "god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules",
+    "duplicate", "sibling-override", "sibling-classes", "static-collaborator",
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -30,6 +37,11 @@ class Settings:
     tsconfig: tuple[str, ...] = ()  # tsconfig files whose compilerOptions.paths become aliases
     nuxt_dir: str = ""  # e.g. ".nuxt": read components.d.ts and imports.d.ts for auto-imports
     forbid: tuple[Forbid, ...] = ()
+    # cross-file rules: [duplicate], [sibling-override], [sibling-classes], [static-collaborator] in seamline.toml
+    duplicate: DuplicateRule = field(default_factory=DuplicateRule)
+    sibling_override: SiblingOverrideRule = field(default_factory=SiblingOverrideRule)
+    sibling_classes: SiblingClassesRule = field(default_factory=SiblingClassesRule)
+    static_collaborator: StaticCollaboratorRule = field(default_factory=StaticCollaboratorRule)
     # syntax rules
     packs: tuple[str, ...] = ()  # built-in ast-grep rule packs
     rules_dir: str = ""  # a directory of your own ast-grep rules

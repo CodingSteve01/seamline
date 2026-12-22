@@ -12,7 +12,7 @@ from pathlib import Path
 from seamline import __version__
 from seamline.adapters import baseline_file, config_file, git, history, hook, project, rules, sources
 from seamline.domain.analysis import Inputs, analyse
-from seamline.domain.baseline import new_or_worse, snapshot, unjudged
+from seamline.domain.baseline import counts, new_or_worse, snapshot, unjudged
 from seamline.domain.history import HistoryFacts, aggregate
 from seamline.domain.model import Finding, Kind, Report
 from seamline.domain.paths import PathPolicy
@@ -23,7 +23,9 @@ from seamline.render import json_report, sarif, text
 
 HISTORY_DETECTORS = {"god-file", "co-change"}
 # Deterministic and fast: what an agent hook can act on after every edit. Statistics belong in a report.
-HOOK_DETECTORS = ("rules", "cycle", "forbidden-dependency")
+HOOK_DETECTORS = (
+    "rules", "cycle", "forbidden-dependency", "duplicate", "sibling-override", "sibling-classes", "static-collaborator",
+)  # fmt: skip
 INCOMPLETE = 3  # an enabled detector could not run: nothing found is not the same as nothing there
 HOOK_BLOCKS = 2  # Claude Code shows a PostToolUse hook's stderr to the model when it exits with 2
 
@@ -75,7 +77,8 @@ def run(repo: str, settings: Settings, only: set[str] | None = None) -> Report:
         except rules.RulesUnavailableError as error:  # the other detectors still judge; the report says what not
             not_checked.append(("rules", str(error)))
     maps = project.load(repo, settings.tsconfig, settings.aliases, settings.nuxt_dir)
-    inputs = Inputs(str(Path(repo).resolve()), facts, files, matches, maps, frozenset(only or ()))
+    root = str(Path(repo).resolve())
+    inputs = Inputs(root, facts, files, matches, maps, frozenset(only or ()), sources.reader(repo))
     return replace(analyse(inputs, settings, policy), not_checked=tuple(not_checked))
 
 
@@ -110,13 +113,13 @@ def _judge(args: argparse.Namespace, report: Report, settings: Settings, only: s
         return 2
     findings = [f for f in report.findings if only is None or _touches(f, only, settings)]
     if args.baseline and args.update_baseline:
-        baseline_file.write(args.baseline, snapshot(findings))
+        baseline_file.write(args.baseline, snapshot(findings), counts(findings))
     elif args.baseline:
         accepted = baseline_file.read(args.baseline)
         if stale := unjudged(findings, accepted):
             reason = f"{len(stale)} cycles accepted by a baseline before version 4; write it again from the base branch"
             report = replace(report, not_checked=(*report.not_checked, ("baseline", reason)))
-        findings = new_or_worse(findings, accepted)
+        findings = new_or_worse(findings, accepted, baseline_file.read_counts(args.baseline))
     failed = _fails(args.fail_on or ("rule" if args.baseline and not args.update_baseline else "none"), findings)
     if args.claude_hook:
         return _hook(report, findings, settings.top, failed)

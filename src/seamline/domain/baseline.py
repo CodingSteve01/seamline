@@ -22,18 +22,42 @@ class Accepted:
     stale: bool = False  # written before version 4: a cycle's parts and weight meant something else then
 
 
-def new_or_worse(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:
+def new_or_worse(
+    findings: Iterable[Finding], baseline: Mapping[str, Accepted], accepted_counts: Mapping[str, int] | None = None
+) -> list[Finding]:
     """New, a factor clearly higher, more weight, a part the baseline does not know, or a signal that became a fact.
 
     For a cycle the parts are the dependencies between its modules and the weight is the number of imports its cut
     removes: it is worse when it is harder to break, through a new dependency (also one that closes a new, smaller
     cycle among the same modules) or a costlier cut. More imports along dependencies the cut leaves alone are not
-    worse. A cycle the baseline cannot judge is left to `unjudged`, never passed here as known."""
+    worse. A cycle the baseline cannot judge is left to `unjudged`, never passed here as known.
+
+    A counted finding the baseline does not know is new only when its detector now has more findings on the same
+    files than the baseline accepted: an edit that changes its identity (a renamed method, an edited copy) adds
+    nothing, a second one in the same file does."""
+    found = list(findings)
+    now = counts(found)
+    known = accepted_counts or {}
     return [
         f
-        for f in findings
-        if f.fingerprint not in baseline or (not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]))
+        for f in found
+        if (f.fingerprint not in baseline and not (f.counted and now[group_key(f)] <= known.get(group_key(f), 0)))
+        or (f.fingerprint in baseline and not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]))
     ]
+
+
+def group_key(finding: Finding) -> str:
+    key = "\0".join((finding.detector, *sorted(finding.files)))
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def counts(findings: Iterable[Finding]) -> dict[str, int]:
+    """How many counted findings each detector has on each set of files, by group_key."""
+    result: dict[str, int] = {}
+    for f in findings:
+        if f.counted:
+            result[group_key(f)] = result.get(group_key(f), 0) + 1
+    return dict(sorted(result.items()))
 
 
 def unjudged(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:

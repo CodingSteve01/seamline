@@ -118,6 +118,10 @@ modules = [
   "seamline.domain.detectors.hubs",
   "seamline.domain.detectors.misplaced",
   "seamline.domain.detectors.rules",
+  "seamline.domain.detectors.duplicates",
+  "seamline.domain.detectors.sibling_overrides",
+  "seamline.domain.detectors.sibling_classes",
+  "seamline.domain.detectors.static_collaborator",
 ]
 # ---------------------------------------------------------------------------------------------------------- deadcode
 [tool.vulture]

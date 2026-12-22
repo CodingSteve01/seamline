@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from seamline.domain.outline import NO_OUTLINE, Outline
 from seamline.domain.symbols import Symbols
 
 EvidenceValue = int | float | str
@@ -40,6 +41,7 @@ class SourceFile:
     lines: int
     fingerprints: frozenset[int]
     symbols: Symbols = NO_SYMBOLS
+    outline: Outline = NO_OUTLINE  # declared types and members, for languages that have a reader
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,14 @@ class Kind(StrEnum):
     RULE = "rule"  # deterministic, present or not, may block
 
 
+SEVERITIES = ("signal", "fact")
+
+
+def kind_of(severity: str) -> Kind:
+    """A configured severity: a fact blocks the gate, a signal warns."""
+    return Kind.RULE if severity == "fact" else Kind.SMELL
+
+
 @dataclass(frozen=True)
 class Finding:
     detector: str
@@ -72,6 +82,7 @@ class Finding:
     identity: str = ""  # tells apart two findings of one detector on the same files (e.g. two rule matches)
     weight: int = 0  # how much stands behind it, e.g. the imports inside a cycle; more of it is worse
     parts: tuple[str, ...] = ()  # what it is made of, e.g. a cycle's file imports; a part the baseline lacks is worse
+    counted: bool = False  # the baseline judges it by how many its detector has on the same files, not by identity
 
     @property
     def fingerprint(self) -> str:

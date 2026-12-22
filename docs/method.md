@@ -147,6 +147,31 @@ is new against a baseline. A match that lies inside another match of the same ru
 (`h.writableDatabase` inside `h.writableDatabase.execSQL(...)`) is the same violation seen by a second pattern and
 is dropped: one call, one finding.
 
+## Cross-file rules
+
+Read from a per-language outline (`domain/languages/`, C# today): types with their bases and modifiers, members with
+modifiers, parameters, a token count and two digests per body, one of the exact tokens and one with identifiers
+made equal (the *shape*). The outline is cached with the sources, keyed by blob.
+
+- **Duplicate.** Candidate pairs come from the winnowed fingerprints the clone detector already has (an inverted
+  index; a fingerprint in more than 12 files is boilerplate and skipped; a pair needs 4 shared, which a copied block
+  of 15 lines keeps even when edited). The imports and the namespace line a file opens with are left out. A pair is
+  aligned in linear time: each 3-token sequence of one file found in the other anchors a run, extended as far as
+  both agree (a sequence more than 16 times in one file anchors nothing). Runs join into one block while the edit
+  between them stays within 20 tokens in both files, a run at either end that is shorter than its gap is dropped, and
+  where the same code matches twice the longer block stays. A block counts when it has `min_lines` lines in both
+  files and its share of equal tokens reaches `similarity`. With `focus` (a hook or a change) only pairs that involve
+  a focus file are aligned, which keeps the hook fast. Identity: the digests of both fragments, so moving the code
+  keeps it.
+- **Sibling override.** Subclasses are grouped by their first base that the repository declares as a class. An
+  override with at least `min_tokens` whose exact digest repeats in two or more siblings is one finding.
+- **Sibling classes.** Two siblings are compared member by member (kind, name, parameter count); a member is equal
+  when its digest or its shape is. The share is equal tokens over all tokens of both classes. Siblings that are
+  near-identical to each other, directly or through a third, form one group and one finding; its factor is the
+  lowest share of a pair inside it.
+- **Static collaborator.** A static method with a parameter whose simple type name (generics, `?` and namespace
+  removed) matches `types` and not `exclude`. The receiver of an extension method is not a collaborator.
+
 ## Facts and signals
 
 | | What | Gate |
@@ -165,6 +190,8 @@ resolution (below). Factors of signals are ranks within one repository, not prob
   edges the `ProjectReference`s forbid are dropped. Measured on a solution with 14,000 C# files against its project
   references: no impossible edge, about 96 % of the used references found. Not seen: extension methods, reflection,
   assembly scanning. A property named like a type in a visible namespace can add an edge that is not there.
+- **Cross-file rules read declarations, not types.** A base class is matched by its simple name; two classes of the
+  same name in different namespaces fall into one group. Partial classes are judged per file.
 - **Clones compare whole files.** Two equal methods in otherwise different large files stay below the threshold.
 - **`--staged`** judges the staged files as they are on disk, including unstaged edits to them.
 - **The cut is greedy.** It breaks every cycle of the component, but a cleverer choice can need fewer imports; it

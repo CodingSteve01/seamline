@@ -46,6 +46,20 @@ def tokens(text: str) -> list[str]:
     return result
 
 
+def positioned(text: str) -> list[tuple[str, int]]:
+    """Every token as written, comments left out, with its 1-based line. A literal starts with its quote or digit,
+    so a caller tells it from an identifier by its first character."""
+    result = []
+    line, seen = 1, 0
+    for match in TOKEN.finditer(text):
+        if match.group("comment") is not None:
+            continue
+        line += text.count("\n", seen, match.start())
+        seen = match.start()
+        result.append((match.group(0), line))
+    return result
+
+
 def _token_hash(token: str, cache: dict[str, int]) -> int:
     value = cache.get(token)
     if value is None:
