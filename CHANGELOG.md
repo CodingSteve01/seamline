@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-22)
 
 - **Releases follow tags.** A merged version bump tags its commit `vX.Y.Z` and publishes this changelog's section
   as the release. The action `.github/actions/bump-pin` moves every pin of a project to the commit of each new tag
