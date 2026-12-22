@@ -75,6 +75,11 @@ An edge A -> B means A cannot be understood without B. Only exact resolution, no
   itself generated: component names from `components.d.ts` count only in `.vue` files, composable names from
   `imports.d.ts` never under `server/`, which Nitro builds separately.
 - **Kotlin**: imports by fully qualified name, wildcard imports, and names of the file's own package.
+- **Python**: `import` and `from … import`, absolute and relative (`from ..billing import tax`). A module's name
+  is its path below the first directory without `__init__.py`, so `src/shop/orders/model.py` is
+  `shop.orders.model` and a script in a plain folder is a top-level module. `from a import b` points to the submodule
+  `a.b` if there is one, otherwise to `a`. A name two files claim resolves to nothing; namespace packages without
+  `__init__.py` are not resolved.
 - **C#**: a type name used in a file points to the files that declare it in a visible namespace: the file's own
   and enclosing namespaces, its usings and the project's global usings.
   Only types declared directly in a namespace count: a nested type (`Codes` inside `OrderErrors`) is reached
@@ -205,7 +210,7 @@ resolution (below). Factors of signals are ranks within one repository, not prob
 
 ## Limits
 
-- **Name resolution is not a compiler.** Edges say whether they are verified (above); facts use verified edges only. TypeScript and Vue imports, Kotlin imports and Nuxt's generated maps are
+- **Name resolution is not a compiler.** Edges say whether they are verified (above); facts use verified edges only. TypeScript and Vue imports, Kotlin and Python imports and Nuxt's generated maps are
   exact. C# is resolved by type names in visible namespaces (own and enclosing, usings, global usings per project,
   `<Using>` items of .csproj and Directory.Build.props), fully qualified names, aliases and the `Attribute` suffix;
   edges the `ProjectReference`s forbid are dropped. Measured on a solution with 14,000 C# files against its project

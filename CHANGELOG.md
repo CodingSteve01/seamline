@@ -19,6 +19,10 @@
   `finally` (`vue`, `vue-nuxt`); client-invented status, requests past the BFF, business rules in the BFF and
   retried writes (`vue-nuxt`); and a new `csharp` pack with money as floating point and aggregates that expose a
   mutable collection. [docs/method.md](docs/method.md) lists what each one leaves out.
+- **Python in the structure graph.** `import` and `from … import`, absolute and relative, resolve to files, so
+  cycle, forbidden-dependency, hub and misplaced work on Python code. Sources cache version 7.
+- **seamline judges itself.** The hook and the quality gate run seamline on its own code against
+  `.seamline/baseline.json`; `seamline.toml` repeats the layer contract as `[[forbid]]` rules.
 
 ## 0.2.0 (2026-12-07)
 

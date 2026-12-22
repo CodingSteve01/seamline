@@ -4,6 +4,9 @@
   tracked files with the usual extension and index rules; Nuxt auto-imports through the name -> file maps Nuxt
   generates itself (`.nuxt/components.d.ts`, `.nuxt/imports.d.ts`).
 - Kotlin: explicit imports by fully qualified name, and names used from the file's own package.
+- Python: `import` and `from … import`, absolute and relative. A module's name is its path below the first
+  directory without `__init__.py`, so `src/shop/orders/model.py` is `shop.orders.model` and a script in a plain
+  folder is a top-level module. A name two files claim resolves to nothing.
 - C#: type names used that are declared in a namespace the file can see (its own and enclosing namespaces, its
   usings, global usings).
 
@@ -89,6 +92,7 @@ def build(symbols: Mapping[str, Symbols], maps: ProjectMaps) -> Graph:
     _typescript_edges(graph, symbols, files, maps)
     _kotlin_edges(graph, symbols)
     _csharp_edges(graph, symbols, maps.csharp_projects)
+    _python_edges(graph, symbols)
     return graph
 
 
@@ -163,6 +167,54 @@ def _kotlin_edges(graph: Graph, symbols: Mapping[str, Symbols]) -> None:
 def _used(idents: frozenset[str], declared: Mapping[str, set[str]]) -> set[str]:
     """Files that declare a name this file uses."""
     return {target for name in idents & declared.keys() for target in declared[name]}
+
+
+# ---------------------------------------------------------------------------------------------------------- Python
+
+
+def _python_edges(graph: Graph, symbols: Mapping[str, Symbols]) -> None:
+    files = [p for p in symbols if p.endswith(".py")]
+    modules = _python_modules(files)
+    unique = {name: paths.pop() for name, paths in modules.items() if len(paths) == 1}
+    names = {path: name for name, path in unique.items()}
+    for source in files:
+        own = names.get(source)
+        package = own if own is not None and source.endswith("/__init__.py") else (own or "").rpartition(".")[0]
+        for imported in symbols[source].imports:
+            target = _python_target(imported, package, unique)
+            if target:
+                graph.add(source, target)
+
+
+def _python_modules(files: Iterable[str]) -> dict[str, set[str]]:
+    """Module name -> files. A file's name starts below the nearest directory without `__init__.py`."""
+    packages = {posixpath.dirname(p) for p in files if p.endswith("/__init__.py") or p == "__init__.py"}
+    modules: dict[str, set[str]] = defaultdict(set)
+    for path in files:
+        directory, stem = posixpath.split(path[: -len(".py")])
+        parts = [] if stem == "__init__" else [stem]
+        while directory in packages and directory:
+            directory, package = posixpath.split(directory)
+            parts.insert(0, package)
+        if parts:
+            modules[".".join(parts)].add(path)
+    return modules
+
+
+def _python_target(imported: str, package: str, modules: Mapping[str, str]) -> str | None:
+    """`a.b` or `a.b:c` (from a.b import c), relative with leading dots, to the file it names: the submodule c if
+    there is one, else a.b."""
+    base, _, member = imported.partition(":")
+    dots = len(base) - len(base.lstrip("."))
+    if dots:
+        anchor = package.split(".") if package else []
+        if dots - 1 > len(anchor):
+            return None
+        anchor = anchor[: len(anchor) - (dots - 1)]
+        base = ".".join([*anchor, *filter(None, base[dots:].split("."))])
+    if member and f"{base}.{member}" in modules:
+        return modules[f"{base}.{member}"]
+    return modules.get(base)
 
 
 # -------------------------------------------------------------------------------------------------------------- C#
