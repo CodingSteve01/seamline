@@ -1,0 +1,44 @@
+# A merged version bump becomes a release: tag vX.Y.Z on that commit and the CHANGELOG section as its notes.
+# Projects that pin seamline follow these tags (renovate-preset.json), not every commit on main. A tag that exists is
+# never moved: a version that was released once stays that commit.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag and release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version, the same in pyproject.toml, the package and CHANGELOG.md
+        id: version
+        run: |
+          python3 scripts/release_notes.py > "$RUNNER_TEMP/notes.md"
+          echo "tag=$(python3 scripts/release_notes.py --tag)" >> "$GITHUB_OUTPUT"
+      - name: Tag and release, once per version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "$TAG exists, nothing to release"
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "seamline ${TAG#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md"
