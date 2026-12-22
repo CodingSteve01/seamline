@@ -1,0 +1,43 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Moves a seamline pin to the commit of the newest release tag (vX.Y.Z), one pull request per release. Extend it as github>CodingSteve01/seamline:renovate-preset.",
+  "semanticCommits": "enabled",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "seamline pinned by commit, its release tag in a comment on the same line: ...seamline@<40-hex commit>\" ... # vX.Y.Z. Every match in a repository moves in the same pull request.",
+      "managerFilePatterns": [
+        "/(^|/)\\.claude/settings\\.json$/",
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/(^|/)scripts/[^/]+\\.(sh|ps1)$/",
+        "/(^|/)(lefthook|\\.pre-commit-config)\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "git\\+https://github\\.com/CodingSteve01/seamline@(?<currentDigest>[0-9a-f]{40})[^#\\n]*#\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "seamline",
+      "packageNameTemplate": "CodingSteve01/seamline",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Release tags only. A commit that differs from its tag's commit (pinned between releases) stays until the next release: a digest update would move it back to the tag.",
+      "matchDepNames": ["seamline"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request per release, titled as a Conventional Commit. A new version can find what the old one did not: the gate of the pull request shows it, and the baseline is written again in the same pull request.",
+      "matchDepNames": ["seamline"],
+      "commitMessageTopic": "seamline",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps",
+      "automerge": false,
+      "prBodyNotes": [
+        "**seamline {{{newValue}}}**: [release notes](https://github.com/CodingSteve01/seamline/releases/tag/{{{newValue}}}). A new version can report findings in code this pull request does not touch. If the gate shows new findings you accept, write the baseline again on this branch, with the detectors the repository uses, for example:\n\n```bash\nuvx --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@{{{newDigest}}}\" python -m seamline --detectors rules,cycle,forbidden-dependency --baseline .seamline/baseline.json --update-baseline\n```"
+      ]
+    }
+  ]
+}

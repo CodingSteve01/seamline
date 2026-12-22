@@ -159,9 +159,10 @@ it names the edited file's own imports that close it. A new signal (rule of seve
 new findings count, so old debt does not nag on every edit. If seamline fails or the file is not code, the hook
 stays silent: it never blocks work for its own sake. About 1.5 seconds on a large repository.
 
-`.claude/settings.json`, with the version pinned to a commit: `uvx` fetches it on the first edit (a few seconds) and
-runs it from its cache afterwards, offline too. Colleagues need [uv](https://docs.astral.sh/uv/) only. The command
-uses no shell variables, so it runs in bash and in PowerShell, which Claude Code uses on Windows without Git Bash.
+`.claude/settings.json`, with the version pinned to the commit of a release tag: `uvx` fetches it on the first edit
+(a few seconds) and runs it from its cache afterwards, offline too. Colleagues need [uv](https://docs.astral.sh/uv/)
+only. The command uses no shell variables, so it runs in bash and in PowerShell, which Claude Code uses on Windows
+without Git Bash. The comment at its end names the release of that commit; both shells ignore it.
 An update is a change of the pinned commit, together with the baseline it wrote.
 
 ```json
@@ -173,7 +174,7 @@ An update is a change of the pinned commit, together with the baseline it wrote.
         "hooks": [
           {
             "type": "command",
-            "command": "uvx --quiet --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@<commit>\" python -m seamline --claude-hook",
+            "command": "uvx --quiet --from \"seamline[rules] @ git+https://github.com/CodingSteve01/seamline@<commit of v0.2.0>\" python -m seamline --claude-hook # v0.2.0",
             "timeout": 90
           }
         ]
@@ -190,7 +191,20 @@ that IT allowed is named by `SEAMLINE_AST_GREP`. If none can start, the hook goe
 dependencies and tells the model that the rules were not checked; a gate run is incomplete (exit 3). Never bypass the
 security policy: [docs/windows.md](docs/windows.md).
 
-Accept today's findings once, with the same detectors:
+Every release is a tag `vX.Y.Z` with its notes ([releases](https://github.com/CodingSteve01/seamline/releases)).
+[Renovate](https://docs.renovatebot.com/) keeps the pin current: one pull request per release that moves every pin
+in the repository (Claude Code settings, workflows, `scripts/*.sh`, lefthook) to the commit of the new tag. The pin
+needs the `# vX.Y.Z` comment on its line; a commit between two releases waits for the next one. `renovate.json`:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>CodingSteve01/seamline:renovate-preset"]
+}
+```
+
+The gate of that pull request shows what the new version finds; accept it by writing the baseline again on the same
+branch. Accept today's findings once, with the same detectors:
 
 ```bash
 seamline --detectors rules,cycle,forbidden-dependency --baseline .seamline/baseline.json --update-baseline
@@ -204,6 +218,11 @@ bash scripts/quality-gate.sh   # format, lint, types, layer contracts, size, dea
 ```
 
 Architecture and rules: [CLAUDE.md](CLAUDE.md) and [docs/](docs/).
+
+A release is a pull request `chore: release X.Y.Z` that sets the version in `pyproject.toml` and
+`src/seamline/__init__.py` and turns `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) into `## X.Y.Z (date)`. After
+the merge, `.github/workflows/release.yml` tags the commit `vX.Y.Z` and publishes the section as the release
+(`scripts/release_notes.py` refuses versions that disagree).
 
 ## License
 

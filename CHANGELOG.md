@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Releases follow tags.** A merged version bump tags its commit `vX.Y.Z` and publishes this changelog's section
+  as the release. `renovate-preset.json` moves a pinned hook to the commit of each new tag in one pull request; the
+  pin names its release in a `# vX.Y.Z` comment.
+
 ## 0.2.0 (2026-12-07)
 
 First release meant for daily use in a gate and a Claude Code hook. A fact claims only what the code shows; signals
