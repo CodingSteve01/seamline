@@ -20,7 +20,7 @@ from seamline.domain.symbols import Symbols, extract
 from seamline.domain.tokens import fingerprints
 
 MAX_BYTES = 1_000_000  # larger files are data or bundles, not code anyone wrote
-CACHE_VERSION = 6  # raise when a cached row would no longer match what the code computes
+CACHE_VERSION = 7  # raise when a cached row would no longer match what the code computes
 
 
 def load(repo: str, policy: PathPolicy) -> list[SourceFile]:

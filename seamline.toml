@@ -1,9 +1,45 @@
 # seamline on its own source: architecture facts the branch adds, judged against .seamline/baseline.json by
 # scripts/check-seamline.sh (gate) and the Claude Code hook. Keys: README.md.
 #
-# seamline does not read Python imports yet: cycles and forbidden dependencies between the layers stay with
-# import-linter ([tool.importlinter] in pyproject.toml). The modules below mirror those layers, ready for the day the
-# import graph covers Python.
+# The [[forbid]] rules repeat the import-linter contract in pyproject.toml, as a test that seamline sees what
+# lint-imports sees.
 since = "2 years ago"
 top = 10
-modules = ["src/seamline/domain/detectors/*", "src/seamline/*"]
+ignore = ["docs/*", "tests/*", "scripts/*"]
+# One module per layer; the command line and the package root each stand alone (render reads the version from the root).
+modules = ["re:^src/seamline/(domain|adapters|render|packs)", "re:^src/seamline/[^/]+\\.py"]
+
+[[forbid]]
+from = "src/seamline/domain/*"
+to = "src/seamline/adapters/*"
+reason = "The domain knows nothing outside itself."
+
+[[forbid]]
+from = "src/seamline/domain/*"
+to = "src/seamline/render/*"
+reason = "The domain knows nothing outside itself."
+
+[[forbid]]
+from = "src/seamline/domain/*"
+to = "src/seamline/cli.py"
+reason = "The domain knows nothing outside itself."
+
+[[forbid]]
+from = "src/seamline/adapters/*"
+to = "src/seamline/render/*"
+reason = "Adapters and rendering are siblings; only the command line joins them."
+
+[[forbid]]
+from = "src/seamline/render/*"
+to = "src/seamline/adapters/*"
+reason = "Adapters and rendering are siblings; only the command line joins them."
+
+[[forbid]]
+from = "src/seamline/adapters/*"
+to = "src/seamline/cli.py"
+reason = "Only the command line wires; nothing imports it."
+
+[[forbid]]
+from = "src/seamline/render/*"
+to = "src/seamline/cli.py"
+reason = "Only the command line wires; nothing imports it."

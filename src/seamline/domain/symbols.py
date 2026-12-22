@@ -42,6 +42,11 @@ CS_TYPED = tuple(  # a PascalCase name where only a type can stand; `Name.Member
 )
 CS_BLOCK = re.compile(r"[{};]")
 CS_BASES = re.compile(r"\b(?:class|interface|record|struct)\s+\w+(?:<[^{;]*?>)?(?:\([^)]*\))?\s*:\s*([^{;]+)")
+PY_TRIPLE = re.compile(r'"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\'', re.S)
+PY_IMPORT = re.compile(
+    r"^[ \t]*import[ \t]+([\w.]+(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[\w.]+(?:[ \t]+as[ \t]+\w+)?)*)", re.M
+)
+PY_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n]*)", re.M)
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w{2,}\b")
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
 
@@ -66,6 +71,8 @@ def extract(path: str, text: str) -> Symbols:
         return _kotlin(text)
     if path.endswith(".cs"):
         return _csharp(text)
+    if path.endswith(".py"):
+        return _python(text)
     return Symbols()
 
 
@@ -102,6 +109,21 @@ def _kotlin(text: str) -> Symbols:
         imports=tuple(KOTLIN_IMPORT.findall(code)),
         idents=_code_identifiers(code),
     )
+
+
+def _python(text: str) -> Symbols:
+    """`import a.b` stays `a.b`; `from a.b import c` becomes `a.b:c` (c may be a submodule or a member of a.b).
+    Docstrings go first, so an example import inside one is no import."""
+    code = strip_comments(PY_TRIPLE.sub(" ", text))
+    found: list[tuple[int, list[str]]] = []
+    for match in PY_IMPORT.finditer(code):
+        found.append((match.start(), [part.split()[0] for part in match.group(1).split(",")]))
+    for match in PY_FROM.finditer(code):
+        names = match.group(2).split("#")[0].strip("() \t\n").replace("\n", " ")
+        imported = [part.split()[0] for part in names.split(",") if part.strip() and part.split()[0] != "*"]
+        found.append((match.start(), [f"{match.group(1)}:{name}" for name in imported] or [match.group(1)]))
+    imports = [name for _, names in sorted(found) for name in names]
+    return Symbols(imports=tuple(dict.fromkeys(imports)), idents=_code_identifiers(code))
 
 
 def _csharp(text: str) -> Symbols:

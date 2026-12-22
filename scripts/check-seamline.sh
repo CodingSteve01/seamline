@@ -8,9 +8,6 @@
 # seamline.toml or .seamline/ is judged over the whole repository. Exit 3 means a check could not run: incomplete is
 # never a pass.
 #
-# Python imports are not read yet, so cycles and forbidden dependencies between modules stay with import-linter; this
-# check proves that seamline runs on itself and judges rules, and takes over the import graph once it is read.
-#
 #   bash scripts/check-seamline.sh                       # against origin/main
 #   bash scripts/check-seamline.sh --base-ref origin/x   # against another base
 set -uo pipefail
@@ -19,7 +16,7 @@ BASE_REF="origin/main"
 while [ $# -gt 0 ]; do
     case "$1" in
         --base-ref) BASE_REF="${2:?--base-ref needs a value}"; shift 2 ;;
-        -h|--help) sed -n '3,15p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done

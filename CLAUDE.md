@@ -36,8 +36,8 @@ Apply to new and changed code. Existing code does not block, new code does (ratc
 - **Layers**: `domain` knows nothing outside itself and does no I/O; `adapters` translate the outside world into
   domain types; `cli` only wires. Contracts in `pyproject.toml`, proven in `tests/architecture/`.
 - **seamline on itself**: the hook after every Edit/Write and `scripts/check-seamline.sh` in the gate run the
-  seamline of this checkout; only a finding beyond `.seamline/baseline.json` fails. Python imports are not read yet,
-  so the layers stay with import-linter.
+  seamline of this checkout; only a finding beyond `.seamline/baseline.json` fails. The `[[forbid]]` rules in
+  `seamline.toml` repeat the import-linter layers.
 - **Types**: mypy `--strict`. No `Any` without a comment saying why.
 - **Gate before the PR**: `bash scripts/quality-gate.sh --json` ends with exit 0. CI runs the same script.
 - **Commits and PR titles**: Conventional Commits (`feat: …`, `fix(cli): …`).

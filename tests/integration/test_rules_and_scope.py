@@ -495,3 +495,19 @@ def test_a_start_refused_by_windows_says_where_to_look(
     reason = json.loads(capsys.readouterr().out)["not_checked"][0]["reason"]
     assert "SEAMLINE_AST_GREP" in reason
     assert "docs/windows.md" in reason
+
+
+def test_a_python_layer_rule_fails_on_a_real_import(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.write(
+        "seamline.toml",
+        '[[forbid]]\nfrom = "src/shop/domain/*"\nto = "src/shop/adapters/*"\nreason = "The domain does no I/O."\n',
+    )
+    for package in ("src/shop", "src/shop/domain", "src/shop/adapters"):
+        repo.write(f"{package}/__init__.py", "")
+    repo.write("src/shop/adapters/db.py", "def save(order): ...\n")
+    repo.write("src/shop/domain/order.py", '"""from shop.adapters import db"""\n')
+    repo.commit("init")
+    assert main(["--repo", repo.path, "--fail-on", "rule"]) == 0
+    repo.write("src/shop/domain/order.py", "from ..adapters import db\n")
+    assert main(["--repo", repo.path, "--fail-on", "rule"]) == 1
+    assert "The domain does no I/O." in capsys.readouterr().out

@@ -23,7 +23,7 @@ Copied code (one piece of knowledge, several owners)
 ```
 
 - **Language independent.** C#, TypeScript, Vue, Kotlin, Java, Python, Go, Rust: history is language agnostic, the
-  clone detector works on tokens, and the structure pillar reads TypeScript, Vue, Nuxt, Kotlin and C#.
+  clone detector works on tokens, and the structure pillar reads TypeScript, Vue, Nuxt, Kotlin, C# and Python.
 - **Deterministic.** The same commit gives the same findings. No model, no sampling, no network.
 - **Relative to your repository.** Factors are percentile ranks and confidence bounds within the repository, so there
   are no magic thresholds to tune per code base.
@@ -55,7 +55,7 @@ Three pillars, independent of each other. Where two agree, the finding says so; 
 | **Clone**: copied code | shared token fingerprints; literals normalised, a renamed identifier only breaks the shingles around it | Jaccard similarity of winnowed fingerprints; from 0.5 |
 
 **Structure**: the exact dependency graph. TypeScript and Vue imports with tsconfig paths and Nuxt auto-imports
-(read from `.nuxt/components.d.ts` and `imports.d.ts`), Kotlin imports and packages, C# types in visible namespaces.
+(read from `.nuxt/components.d.ts` and `imports.d.ts`), Kotlin imports and packages, C# types in visible namespaces, Python imports.
 
 | Smell | Signal | Statistic |
 |---|---|---|
