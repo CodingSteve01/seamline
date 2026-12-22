@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **Releases follow tags.** A merged version bump tags its commit `vX.Y.Z` and publishes this changelog's section
-  as the release. `renovate-preset.json` moves a pinned hook to the commit of each new tag in one pull request; the
-  pin names its release in a `# vX.Y.Z` comment.
+  as the release. The action `.github/actions/bump-pin` moves every pin of a project to the commit of each new tag
+  in one pull request, without an app or account; the pin names its release in a `# vX.Y.Z` comment.
 - **Cross-file rules.** Four configurable detectors for what reviews found and no fast gate reported: copied code
   blocks (`duplicate`), the same override in sibling classes (`sibling-override`), near-identical sibling classes
   (`sibling-classes`) and static helpers that take a service (`static-collaborator`). C# first, behind a language

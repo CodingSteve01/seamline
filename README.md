@@ -232,16 +232,35 @@ dependencies and tells the model that the rules were not checked; a gate run is 
 security policy: [docs/windows.md](docs/windows.md).
 
 Every release is a tag `vX.Y.Z` with its notes ([releases](https://github.com/CodingSteve01/seamline/releases)).
-[Renovate](https://docs.renovatebot.com/) keeps the pin current: one pull request per release that moves every pin
-in the repository (Claude Code settings, workflows, `scripts/*.sh`, lefthook) to the commit of the new tag. The pin
-needs the `# vX.Y.Z` comment on its line; a commit between two releases waits for the next one. `renovate.json`:
+A small action keeps the pin current: one pull request per release that moves every pin in the repository (Claude
+Code settings, workflows, `scripts/*.sh`, lefthook) to the commit of the new tag. The pin needs the `# vX.Y.Z` comment
+on its line; a commit between two releases waits for the next one. No app or account is needed, only
+`.github/workflows/seamline-pin.yml`:
 
-```json
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>CodingSteve01/seamline:renovate-preset"]
-}
+```yaml
+name: seamline pin
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: CodingSteve01/seamline/.github/actions/bump-pin@<commit> # vX.Y.Z
 ```
+
+The action pins itself the same way and moves along. The repository has to allow it once: Settings, Actions,
+General, "Allow GitHub Actions to create and approve pull requests". GitHub starts no workflows for a pull request
+that the default token opened; push to the branch, or pass a GitHub App or fine-grained token as `token`, to run the
+gate on it.
 
 The gate of that pull request shows what the new version finds; accept it by writing the baseline again on the same
 branch. Accept today's findings once, with the same detectors:

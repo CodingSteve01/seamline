@@ -1,0 +1,66 @@
+# Keeps a project's seamline pins on the newest release: one pull request per release that moves every pin
+# (`...seamline@<commit> ... # vX.Y.Z`) to the commit of the new tag. scripts/bump_pin.py does the rewriting.
+#
+# The repository has to allow it: Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+# requests". GitHub starts no workflows for a pull request the default GITHUB_TOKEN opens, so its checks stay empty
+# until someone pushes to the branch or closes and reopens it; a GitHub App token or a fine-grained token as `token`
+# makes the gate run at once.
+name: seamline pin
+description: Moves every seamline pin to the newest release tag and opens one pull request for it.
+
+inputs:
+  token:
+    description: Pushes the branch and opens the pull request. Needs contents and pull-requests write.
+    default: ${{ github.token }}
+  base:
+    description: Branch the pull request goes to. Default is the branch that was checked out.
+    default: ""
+
+outputs:
+  tag:
+    description: The release the pins moved to; empty when every pin was current.
+    value: ${{ steps.bump.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: Move the pins
+      id: bump
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../../scripts/bump_pin.py"
+    - name: Open the pull request
+      if: steps.bump.outputs.tag != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ steps.bump.outputs.tag }}
+        COMMIT: ${{ steps.bump.outputs.commit }}
+        BASE: ${{ inputs.base }}
+      run: |
+        base="${BASE:-$(git rev-parse --abbrev-ref HEAD)}"
+        branch="seamline/$TAG"
+        title="chore(deps): update seamline to $TAG"
+        if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+          echo "A pull request for $TAG is open already."
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git switch -c "$branch"
+        git commit -q -a -m "$title"
+        git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
+        cat > "$RUNNER_TEMP/body.md" <<'BODY'
+        A new version can report findings in code this pull request does not touch. If the gate shows findings you
+        accept, write the baseline again on this branch, with the detectors the repository uses, for example:
+
+        ```bash
+        uvx --from "seamline[rules] @ git+https://github.com/CodingSteve01/seamline@COMMIT" python -m seamline \
+          --detectors rules,cycle,forbidden-dependency --baseline .seamline/baseline.json --update-baseline
+        ```
+        BODY
+        {
+          echo "**seamline $TAG**: [release notes](https://github.com/CodingSteve01/seamline/releases/tag/$TAG)"
+          echo
+          sed "s/COMMIT/$COMMIT/" "$RUNNER_TEMP/body.md"
+        } > "$RUNNER_TEMP/pr.md"
+        gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md"
