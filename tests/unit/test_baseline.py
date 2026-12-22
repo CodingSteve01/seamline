@@ -3,8 +3,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from seamline.adapters import baseline_file
-from seamline.domain.baseline import Accepted, new_or_worse, part_key, snapshot, unjudged
-from seamline.domain.detectors import cycles, rules
+from seamline.domain.baseline import Accepted, counts, new_or_worse, part_key, snapshot, unjudged
+from seamline.domain.detectors import cycles, rules, static_collaborator
+from seamline.domain.languages import outline_of
 from seamline.domain.model import Finding, Kind, RuleMatch
 from seamline.domain.structure import Graph
 
@@ -183,3 +184,53 @@ def test_a_new_sub_cycle_between_the_same_modules_is_worse() -> None:
     sub_cycle = cycle([*three, ("billing/c.ts", "shop/t.ts")])
     assert sub_cycle.files == cycle(three).files
     assert new_or_worse([sub_cycle], snapshot([cycle(three)])) == [sub_cycle]
+
+
+def counted(identity: str, files: tuple[str, ...] = ("shop/Prices.cs",)) -> Finding:
+    return Finding("static-collaborator", files, 1.0, "p", {}, identity=identity, counted=True)
+
+
+def test_a_counted_finding_whose_identity_changed_is_not_new() -> None:
+    """Renaming the helper changes its identity, not the number of collaborators taken statically in the file."""
+    before = [counted("Prices.Total")]
+    assert new_or_worse([counted("Prices.Sum")], snapshot(before), counts(before)) == []
+
+
+def test_a_second_counted_finding_in_an_accepted_file_is_new() -> None:
+    before = [counted("Prices.Total")]
+    second = counted("Prices.Net")
+    assert new_or_worse([counted("Prices.Total"), second], snapshot(before), counts(before)) == [second]
+    assert new_or_worse([counted("Prices.Net", ("shop/Other.cs",))], snapshot(before), counts(before)) != []
+
+
+def test_counts_are_written_and_read_with_the_baseline(tmp_path: Path) -> None:
+    file = str(tmp_path / "baseline.json")
+    found = [counted("Prices.Total"), counted("Prices.Net"), finding(("a", "b"), 0.5)]
+    baseline_file.write(file, snapshot(found), counts(found))
+    assert baseline_file.read_counts(file) == counts(found)
+    assert list(counts(found).values()) == [2]
+
+
+def test_a_new_overload_of_an_accepted_static_helper_is_new() -> None:
+    """Two overloads share class and method name; a second one in the file is still a second collaborator."""
+    one = "class Prices { static void Run(IOrderService service) { } }"
+    two = "class Prices { static void Run(IOrderService service) { } static void Run(IPaymentService service) { } }"
+    rule = static_collaborator.StaticCollaboratorRule(severity="fact")
+    before = static_collaborator.detect({"shop/Prices.cs": outline_of("shop/Prices.cs", one)}, rule)
+    after = static_collaborator.detect({"shop/Prices.cs": outline_of("shop/Prices.cs", two)}, rule)
+    assert len({f.fingerprint for f in after}) == 2
+    assert [f.evidence["parameter"] for f in new_or_worse(after, snapshot(before), counts(before))] == [
+        "IPaymentService service"
+    ]
+
+
+def test_a_known_fingerprint_found_more_often_than_accepted_is_new() -> None:
+    before = [counted("Prices.Run")]
+    assert len(new_or_worse([counted("Prices.Run"), counted("Prices.Run")], snapshot(before), counts(before))) == 1
+
+
+def test_a_renamed_counted_finding_that_became_a_fact_is_worse() -> None:
+    before = [counted("Prices.Total")]
+    renamed_fact = replace(counted("Prices.Sum"), kind=Kind.RULE)
+    assert new_or_worse([renamed_fact], snapshot(before), counts(before)) == [renamed_fact]
+    assert new_or_worse([replace(counted("Prices.Total"), kind=Kind.RULE)], snapshot(before), counts(before)) != []

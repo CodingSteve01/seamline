@@ -2,18 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from itertools import combinations
 
 from seamline.domain import structure
-from seamline.domain.detectors import clones, co_change, cycles, forbidden, god_file, hubs, misplaced, rules
+from seamline.domain.detectors import (
+    clones,
+    co_change,
+    cycles,
+    duplicates,
+    forbidden,
+    god_file,
+    hubs,
+    misplaced,
+    rules,
+    sibling_classes,
+    sibling_overrides,
+    static_collaborator,
+)  # fmt: skip
 from seamline.domain.history import HistoryFacts
 from seamline.domain.model import Finding, HistorySummary, Report, RuleMatch, SourceFile, StructureSummary
 from seamline.domain.paths import PathPolicy
 from seamline.domain.settings import Settings
 
 NO_MAPS = structure.ProjectMaps()
+
+
+def _unread(path: str) -> str:
+    return ""
 
 
 @dataclass(frozen=True)
@@ -24,6 +41,7 @@ class Inputs:
     matches: Iterable[RuleMatch] = ()
     maps: structure.ProjectMaps = NO_MAPS
     focus: frozenset[str] = frozenset()  # files a change or hook is about; detectors may say more about them
+    read: Callable[[str], str] = _unread  # a file's text, for the few detectors that compare code itself
 
 
 def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
@@ -58,6 +76,7 @@ def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
         found += misplaced.detect(graph, module)
     if "rules" in on:
         found += rules.detect(m for m in inputs.matches if m.path in production)
+    found += _cross_file(inputs, settings, production, module)
 
     # legacy only when every file is: a copy from legacy into new code is a finding about the new code
     findings = tuple(replace(f, legacy=all(policy.is_legacy(p) for p in f.files)) for f in found)
@@ -71,6 +90,25 @@ def analyse(inputs: Inputs, settings: Settings, policy: PathPolicy) -> Report:
     )
     shape = StructureSummary(files=len(production), edges=graph.edge_count(), modules=len(set(module.values())))
     return Report(inputs.repo, history, shape, findings, tuple(mirrors))
+
+
+def _cross_file(
+    inputs: Inputs, settings: Settings, production: Mapping[str, SourceFile], module: Mapping[str, str]
+) -> list[Finding]:
+    """The rules that compare declarations and code across files; each runs only when enabled."""
+    on = set(settings.detectors)
+    outlines = {p: s.outline for p, s in production.items() if s.outline.types}
+    found: list[Finding] = []
+    if "duplicate" in on:
+        prints = {p: s.fingerprints for p, s in production.items()}
+        found += duplicates.detect(prints, inputs.read, module, inputs.focus, settings.duplicate)
+    if "sibling-override" in on:
+        found += sibling_overrides.detect(outlines, settings.sibling_override)
+    if "sibling-classes" in on:
+        found += sibling_classes.detect(outlines, settings.sibling_classes)
+    if "static-collaborator" in on:
+        found += static_collaborator.detect(outlines, settings.static_collaborator)
+    return found
 
 
 def _with_similarity(finding: Finding, prints: Mapping[str, frozenset[int]]) -> Finding:

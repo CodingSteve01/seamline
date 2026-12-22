@@ -75,6 +75,19 @@ Vue `<script>` blocks too, with original line numbers. `pip install 'seamline[ru
 
 Own rules: any ast-grep rule directory via `rules_dir`.
 
+**Cross-file rules**: what a review finds by comparing declarations and code across files. C# today; the language
+reader is one module per language (`domain/languages/`), so TypeScript, Vue and Kotlin can follow.
+
+| Rule | Finds | Hint |
+|---|---|---|
+| **Duplicate** (`duplicate`) | equal or near-equal code blocks in two files, also edited copies | one owner for the rule (DRY) |
+| **Sibling override** (`sibling-override`) | the same override body in two or more subclasses of one base | move it into the base class |
+| **Sibling classes** (`sibling-classes`) | two subclasses of one base whose members are mostly the same code | an intermediate base class or a shared component |
+| **Static collaborator** (`static-collaborator`) | a static method that takes a service, repository, calculator or provider | where callers repeat it, an instance with the service injected (DIP) |
+
+All four are signals by default and count per file against a baseline: a second finding in a file the baseline
+already holds is new.
+
 How every number is computed, and why: [docs/method.md](docs/method.md).
 How findings are judged, the annotated synthetic cases and what the checks taught:
 [docs/validation.md](docs/validation.md).
@@ -86,7 +99,8 @@ How findings are judged, the annotated synthetic cases and what the checks taugh
 ```toml
 since = "2 years ago"     # history window, any date git understands
 top = 15                  # findings per smell
-detectors = ["god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules"]
+detectors = ["god-file", "co-change", "clone", "cycle", "forbidden-dependency", "hub", "misplaced", "rules",
+             "duplicate", "sibling-override", "sibling-classes", "static-collaborator"]
 area_depth = 0            # directory levels that form an area for co-change (0 = a file's own directory)
 max_changeset = 40        # larger commits (squash-merged pull requests) count as changes, not for pairs
 bulk_changeset = 400      # larger still: mechanical (formatting, mass renames), skipped
@@ -110,6 +124,31 @@ reason = "The client must not import server code."
 # rules
 packs = ["vue-nuxt"]
 rules_dir = ".seamline/rules"
+
+# cross-file rules; every table is optional, severity "fact" blocks, "signal" (the default) informs
+[duplicate]
+enabled = true
+severity = "signal"
+min_lines = 15            # lines of the block in both files
+similarity = 0.8          # share of equal tokens; below 1 an edited copy still counts
+scope = "module"          # "directory", "module" (as `modules` above) or "repo": where a copy counts
+identifiers = "exact"     # "any": renamed variables and methods still match
+literals = "any"          # "exact": other strings and numbers make a different block
+
+[sibling-override]
+severity = "signal"
+min_tokens = 15           # shorter overrides (return a constant) are allowed to repeat
+
+[sibling-classes]
+severity = "signal"
+min_share = 0.7           # share of both classes' code that is equal
+min_tokens = 50
+min_members = 2
+
+[static-collaborator]
+severity = "signal"
+types = ["I*Service", "I*Repository", "I*Calculator", "I*Provider"]  # simple type names, globs
+exclude = ["IServiceProvider", "IFormatProvider"]
 ```
 
 Tests (`test/`, `*.spec.ts`, `*Tests.cs`, `androidTest/`, `cypress/`, …), generated code (`*.g.cs`, `*.d.ts`,
@@ -151,7 +190,7 @@ GitHub Actions: upload `seamline.sarif` with `github/codeql-action/upload-sarif`
 ### Claude Code
 
 `--claude-hook` reads the PostToolUse input on stdin and judges the file Claude just wrote with the deterministic
-detectors (rules, cycles, forbidden dependencies). It finds the repository from the edited file and uses
+detectors (rules, cycles, forbidden dependencies, the cross-file rules). It finds the repository from the edited file and uses
 `.seamline/baseline.json` in it when present. A new fact goes to stderr with exit 2: Claude Code shows it to the model, which fixes the code or explains why not. Signals of the same file
 follow under their own heading, marked as not blocking. For a cycle
 it names the edited file's own imports that close it. A new signal (rule of severity warning) is passed on as

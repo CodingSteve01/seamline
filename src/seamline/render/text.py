@@ -17,7 +17,12 @@ TITLES = {
     "co-change": "Separate files that never change independently (too fine, moved is not separated)",
     "clone": "Copied code (one piece of knowledge, several owners)",
     "misplaced": "Files that work mostly with another module (scattered feature)",
+    "duplicate": "Copied code blocks, also edited copies (one rule, several owners)",
+    "sibling-override": "The same override in sibling classes (belongs in the base class)",
+    "sibling-classes": "Near-identical sibling classes (shared code wants one place)",
+    "static-collaborator": "Static helpers that take a service (every caller passes it)",
 }
+CROSS_FILE = frozenset({"duplicate", "sibling-override", "sibling-classes", "static-collaborator"})
 
 
 def render(report: Report, findings: Iterable[Finding], top: int, *, brief: bool = False) -> str:
@@ -117,6 +122,8 @@ def _finding(finding: Finding) -> list[str]:
         cut = [f"          {part}" for part in parts[:CUT_LINES]]
         cut += [f"          … {len(parts) - CUT_LINES} more in --json"] if len(parts) > CUT_LINES else []
         return [*lines, f"        cut that removes every cycle ({e['cut_imports']} imports):", *cut]
+    if finding.detector in CROSS_FILE:
+        return _cross_file(finding)
     if len(finding.files) == 1:
         return [f"  {finding.factor:.2f}  {finding.files[0]}", f"        {_describe(finding.detector, e)}"]
     prefix = posixpath.commonpath(finding.files)
@@ -125,6 +132,21 @@ def _finding(finding: Finding) -> list[str]:
         f"  {finding.factor:.2f}  {len(finding.files)} files in {prefix or './'}  ({_describe(finding.detector, e)})"
     ]
     return lines + [f"        {f[len(prefix) :]}" for f in finding.files]
+
+
+def _cross_file(finding: Finding) -> list[str]:
+    e, files = finding.evidence, finding.files
+    if finding.detector == "duplicate":
+        head = f"  {finding.factor:.2f}  {files[0]}:{finding.line}  ~  {files[1]}:{e['other_line']}"
+        detail = f"{e['lines']} lines, {e['tokens']} equal tokens"
+    elif finding.detector == "static-collaborator":
+        head, detail = f"  {e['method']}  {files[0]}:{finding.line}", f"takes {e['parameter']}"
+    elif finding.detector == "sibling-override":
+        head, detail = f"  {e['method']}  in {e['classes']}", ", ".join(files)
+    else:
+        head = f"  {finding.factor:.2f}  {e['classes']}  (base {e['base']})"
+        detail = f"{e['equal_members']} equal members, {e['tokens']} equal tokens: " + ", ".join(files)
+    return [head, f"        {detail}", f"        {finding.principle}"]
 
 
 def _describe(detector: str, e: Mapping[str, EvidenceValue]) -> str:

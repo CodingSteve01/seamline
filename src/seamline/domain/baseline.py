@@ -22,18 +22,57 @@ class Accepted:
     stale: bool = False  # written before version 4: a cycle's parts and weight meant something else then
 
 
-def new_or_worse(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:
+def new_or_worse(
+    findings: Iterable[Finding], baseline: Mapping[str, Accepted], accepted_counts: Mapping[str, int] | None = None
+) -> list[Finding]:
     """New, a factor clearly higher, more weight, a part the baseline does not know, or a signal that became a fact.
 
     For a cycle the parts are the dependencies between its modules and the weight is the number of imports its cut
     removes: it is worse when it is harder to break, through a new dependency (also one that closes a new, smaller
     cycle among the same modules) or a costlier cut. More imports along dependencies the cut leaves alone are not
-    worse. A cycle the baseline cannot judge is left to `unjudged`, never passed here as known."""
-    return [
-        f
-        for f in findings
-        if f.fingerprint not in baseline or (not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]))
-    ]
+    worse. A cycle the baseline cannot judge is left to `unjudged`, never passed here as known.
+
+    A counted finding the baseline does not know is new only when its detector now has more findings on the same
+    files than the baseline accepted: an edit that changes its identity (a renamed method, an edited copy) adds
+    nothing, a second one in the same file does, and so does a fact where the baseline counted fewer facts: a
+    renamed signal that became a fact is worse, as it is under its old identity."""
+    found = list(findings)
+    now = counts(found)
+    known = accepted_counts or {}
+    seen: set[str] = set()
+    result = []
+    for f in found:
+        again = f.counted and f.fingerprint in seen  # the baseline accepts a fingerprint once, a count says how often
+        seen.add(f.fingerprint)
+        if f.fingerprint in baseline and not again:
+            if not _stale(f, baseline) and _worse(f, baseline[f.fingerprint]):
+                result.append(f)
+        elif not f.counted or any(now[k] > known.get(k, 0) for k in _count_keys(f)):
+            result.append(f)
+    return result
+
+
+def group_key(finding: Finding) -> str:
+    key = "\0".join((finding.detector, *sorted(finding.files)))
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def counts(findings: Iterable[Finding]) -> dict[str, int]:
+    """How many counted findings each detector has on each set of files, by group_key, and how many of them are
+    facts, by the same key with FACTS appended."""
+    result: dict[str, int] = {}
+    for f in findings:
+        for key in _count_keys(f) if f.counted else ():
+            result[key] = result.get(key, 0) + 1
+    return dict(sorted(result.items()))
+
+
+FACTS = ":fact"
+
+
+def _count_keys(finding: Finding) -> tuple[str, ...]:
+    key = group_key(finding)
+    return (key, key + FACTS) if finding.kind is Kind.RULE else (key,)
 
 
 def unjudged(findings: Iterable[Finding], baseline: Mapping[str, Accepted]) -> list[Finding]:
